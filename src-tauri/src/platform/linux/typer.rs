@@ -1,8 +1,8 @@
 use crate::platform::traits::{KeyTyper, TyperOptions};
 use crate::platform::typer_steps::{TyperStep, build_typer_steps};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -91,7 +91,8 @@ impl LinuxKeyTyper {
         if Self::command_available("wtype") {
             return Ok(LinuxTyperBackend::Wtype);
         }
-        Err("Auto-Type on Linux requires `xdotool` (X11) or `wtype` (wlroots Wayland). Install via ./scripts/setup-linux.sh, or use Copy.".to_string())
+        let msg = "Auto-Type on Linux requires `xdotool` (X11) or `wtype` (wlroots Wayland). Install via ./scripts/setup-linux.sh, or use Copy.";
+        Err(msg.to_string())
     }
 
     fn send_step(backend: LinuxTyperBackend, step: &TyperStep) -> Result<(), String> {

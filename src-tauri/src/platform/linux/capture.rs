@@ -91,10 +91,8 @@ impl LinuxScreenGrabber {
 impl ScreenGrabber for LinuxScreenGrabber {
     fn capture_screen(&self, rect: Option<CaptureRect>) -> Result<CapturedFrame, String> {
         let seq = NEXT_CAPTURE_ID.fetch_add(1, Ordering::Relaxed);
-        let tmp_path = std::env::temp_dir().join(format!(
-            "opencluely-cap-{}-{seq}.png",
-            std::process::id()
-        ));
+        let pid = std::process::id();
+        let tmp_path = std::env::temp_dir().join(format!("opencluely-cap-{pid}-{seq}.png"));
         let _guard = TempFileGuard(tmp_path.clone());
 
         Self::capture_desktop_png(&tmp_path)?;

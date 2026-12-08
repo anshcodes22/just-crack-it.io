@@ -12,9 +12,11 @@ const CHUNK_SAMPLES: usize = 512;
 
 /// Converts raw little-endian signed 16-bit PCM bytes into normalized mono `f32` samples.
 pub fn s16le_bytes_to_f32(raw: &[u8]) -> Vec<f32> {
-    raw.chunks_exact(2)
-        .map(|pair| {
-            let sample = i16::from_le_bytes([pair[0], pair[1]]);
+    raw.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[lo, hi]| {
+            let sample = i16::from_le_bytes([lo, hi]);
             (f32::from(sample) / 32768.0).clamp(-1.0, 1.0)
         })
         .collect()
@@ -128,7 +130,8 @@ impl LinuxAudioCapture {
                         if !stop.load(Ordering::Acquire) {
                             warn!(?source, error = %err, "linux audio read error");
                             if let Some(etx) = &err_tx {
-                                let _ = etx.send((source, format!("Audio stream read failed: {err}")));
+                                let msg = format!("Audio stream read failed: {err}");
+                                let _ = etx.send((source, msg));
                             }
                         }
                         break;
@@ -136,15 +139,11 @@ impl LinuxAudioCapture {
                 }
             }
 
-            if !stop.load(Ordering::Acquire)
-                && let Some(mut err_pipe) = stderr_pipe
-            {
+            if !stop.load(Ordering::Acquire) && let Some(mut err_pipe) = stderr_pipe {
                 let mut err_text = String::new();
                 let _ = err_pipe.read_to_string(&mut err_text);
                 let trimmed = err_text.trim();
-                if !trimmed.is_empty()
-                    && let Some(etx) = &err_tx
-                {
+                if !trimmed.is_empty() && let Some(etx) = &err_tx {
                     let _ = etx.send((source, format!("parec exited: {trimmed}")));
                 }
             }
