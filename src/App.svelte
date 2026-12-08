@@ -12,6 +12,7 @@
     upsertAnswerInit,
   } from './lib/chatSync';
   import { checkAiReadiness, checkVoiceReadiness } from './lib/readiness';
+  import { matchesAccelerator, resolveShortcut } from './lib/shortcuts';
   import type {
     AppSettings,
     AudioSourceMode,
@@ -144,7 +145,16 @@
 
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
-    const chatSwitchDir = matchChatSwitchShortcut(e);
+    if (document.querySelector('[data-shortcut-capturing="true"]')) return;
+
+    const prevAccel = resolveShortcut(settings.shortcuts, 'chat_prev');
+    const nextAccel = resolveShortcut(settings.shortcuts, 'chat_next');
+    const settingsAccel = resolveShortcut(settings.shortcuts, 'settings');
+    const chatSwitchDir = matchesAccelerator(e, prevAccel)
+      ? -1
+      : matchesAccelerator(e, nextAccel)
+        ? 1
+        : matchChatSwitchShortcut(e);
     if (chatSwitchDir !== 0) {
       const globalRegistered =
         chatSwitchDir < 0 ? globalChatPrevHotkeyRegistered : globalChatNextHotkeyRegistered;
@@ -157,7 +167,7 @@
       }
       return;
     }
-    if (!globalSettingsHotkeyRegistered && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ',') {
+    if (!globalSettingsHotkeyRegistered && matchesAccelerator(e, settingsAccel)) {
       e.preventDefault();
       void hud.toggleSettings();
       return;

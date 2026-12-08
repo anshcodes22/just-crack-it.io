@@ -75,6 +75,7 @@ describe('SettingsDrawer tabs & API key UI', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
+    const onSave = vi.fn();
     const onSaveKey = vi.fn();
     const instance = mount(SettingsDrawer, {
       target,
@@ -90,7 +91,7 @@ describe('SettingsDrawer tabs & API key UI', () => {
         whisperModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
-        onSave: vi.fn(),
+        onSave,
         onSaveKey,
         onDownloadWhisper: vi.fn(),
         onSaveProfile: vi.fn(),
@@ -116,6 +117,21 @@ describe('SettingsDrawer tabs & API key UI', () => {
     findTab('Stealth & Keys').click();
     flushSync();
     expect(target.textContent).toContain('Global Shortcuts');
+
+    const snapShortcutBtn = target.querySelector('button[data-shortcut-action="snap"]') as HTMLButtonElement;
+    expect(snapShortcutBtn.textContent?.trim()).toBe('Ctrl+Shift+S');
+    snapShortcutBtn.click();
+    flushSync();
+    expect(snapShortcutBtn.textContent?.trim()).toBe('Press keys...');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, altKey: true, bubbles: true }));
+    flushSync();
+    expect(snapShortcutBtn.textContent?.trim()).toBe('Ctrl+Alt+K');
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        shortcuts: expect.objectContaining({ snap: 'CommandOrControl+Alt+K' }),
+      })
+    );
 
     findTab('AI Models').click();
     flushSync();
@@ -482,17 +498,18 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     deleteChatBtn.click();
     expect(onDeleteSession).toHaveBeenCalledWith('c2');
 
-    const authorBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('@AnshCodes')
-    ) as HTMLButtonElement;
-    authorBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://github.com/anshcodes22');
+    const footerAuthorSpan = Array.from(target.querySelectorAll('span')).find(
+      (s) => s.textContent?.trim() === '@AnshCodes'
+    );
+    expect(footerAuthorSpan).toBeTruthy();
+    expect(footerAuthorSpan?.closest('button, a')).toBeNull();
 
-    const xBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('CrackIt')
-    ) as HTMLButtonElement;
-    xBtn.click();
-    expect(onOpenUrl).toHaveBeenCalledWith('https://github.com/anshcodes22/just-crack-it.io');
+    const footerBrandSpan = Array.from(target.querySelectorAll('span')).find(
+      (s) => s.textContent?.trim() === 'CrackIt'
+    );
+    expect(footerBrandSpan).toBeTruthy();
+    expect(footerBrandSpan?.closest('button, a')).toBeNull();
+    expect(onOpenUrl).not.toHaveBeenCalled();
 
     unmount(instance);
     target.remove();

@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 import type {
   AnswerInitPayload,
   AppSettings,
@@ -50,7 +51,7 @@ export const defaultSettings: AppSettings = {
     lockCursor: true,
     opacity: 0.94,
   },
-  windowGapPx: 10,
+  windowGapPx: 14,
   routes: [
     { provider: 'gemini', model: 'gemini-2.5-flash', enabled: true },
     { provider: 'groq', model: 'openai/gpt-oss-120b', enabled: false },
@@ -74,6 +75,7 @@ export const defaultSettings: AppSettings = {
   typerTrimIndent: true,
   typerDelaySecs: 5,
   typerTapEnabled: false,
+  shortcuts: { ...DEFAULT_SHORTCUTS },
   onboardingCompleted: false,
 };
 

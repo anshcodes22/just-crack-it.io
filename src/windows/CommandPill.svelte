@@ -146,7 +146,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     onmousedown={handleDragRegionMouseDown}
-    class="hud-surface h-[40px] w-full rounded-xl px-2 flex items-center justify-between gap-1 text-slate-200 select-none cursor-grab active:cursor-grabbing transition-shadow {settings.stealth.opaqueMode ? 'opaque-mode' : ''} {fileDragActive ? 'ring-1 ring-emerald-400/70' : ''}"
+    class="hud-surface h-[40px] w-full rounded-xl px-2.5 flex items-center justify-between gap-1.5 text-slate-200 select-none cursor-grab active:cursor-grabbing transition-shadow {settings.stealth.opaqueMode ? 'opaque-mode' : ''} {fileDragActive ? 'ring-1 ring-emerald-400/70' : ''}"
     style={surfaceStyle}
   >
     <!-- Drag Grip + Stealth LED -->
@@ -249,7 +249,7 @@
     <div class="h-4 w-px bg-white/10 shrink-0"></div>
 
     <!-- In-DOM Skill & Language Selectors (zero native <select> capture leaks) -->
-    <div class="flex items-center gap-0.5">
+    <div class="flex items-center gap-0.5 shrink-0">
       <DropdownMenu
         value={settings.activeSkill}
         maxHeightClass="max-h-[172px]"
@@ -347,7 +347,7 @@
   {#if dropFeedback && !skillMenuOpen && !langMenuOpen}
     <div
       role="alert"
-      class="mx-auto mt-1 max-w-[548px] flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-[#0b0d12]/95 px-2.5 py-1 text-[10px] text-rose-200 shadow-lg"
+      class="mx-auto mt-1 max-w-[684px] flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-[#0b0d12]/95 px-2.5 py-1 text-[10px] text-rose-200 shadow-lg"
     >
       <AlertCircle class="w-3 h-3 text-rose-300 shrink-0" />
       <span class="truncate" title={dropFeedback}>{dropFeedback}</span>

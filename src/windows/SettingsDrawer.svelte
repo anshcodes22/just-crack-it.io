@@ -26,9 +26,16 @@
   import {
     BUILTIN_SKILLS,
     CODING_LANGUAGES,
-    GLOBAL_SHORTCUTS,
     PROVIDER_PRESETS,
   } from '../lib/catalog';
+  import {
+    DEFAULT_SHORTCUTS,
+    SHORTCUT_ACTIONS,
+    eventToAccelerator,
+    formatAccelerator,
+    resolveShortcut,
+    type ShortcutActionId,
+  } from '../lib/shortcuts';
   import type {
     AppSettings,
     CandidateProfile,
@@ -199,17 +206,91 @@
     logFilter === 'ALL' ? logs : logs.filter((entry) => entry.level === logFilter)
   );
 
+  let capturingShortcutId = $state<ShortcutActionId | null>(null);
+  let shortcutMessage = $state<{ error: boolean; text: string } | null>(null);
+
   function commit(next: AppSettings) {
     draft = next;
     lastSettingsJson = JSON.stringify(next);
     onSave(clonePlain(next));
   }
+
+  function updateShortcutBinding(actionId: ShortcutActionId, accelerator: string) {
+    const currentMap: Record<string, string> = {
+      ...DEFAULT_SHORTCUTS,
+      ...(draft.shortcuts ?? {}),
+    };
+    const conflict = SHORTCUT_ACTIONS.find(
+      (item) =>
+        item.id !== actionId &&
+        (currentMap[item.id] ?? item.defaultAccelerator).toLowerCase() === accelerator.toLowerCase()
+    );
+    if (conflict) {
+      shortcutMessage = {
+        error: true,
+        text: `${formatAccelerator(accelerator)} is already used by "${conflict.action}".`,
+      };
+      return;
+    }
+
+    const next = clonePlain(draft);
+    next.shortcuts = { ...currentMap, [actionId]: accelerator };
+    capturingShortcutId = null;
+    shortcutMessage = {
+      error: false,
+      text: `Updated "${SHORTCUT_ACTIONS.find((a) => a.id === actionId)?.action ?? actionId}" to ${formatAccelerator(accelerator)}.`,
+    };
+    commit(next);
+  }
+
+  function resetSingleShortcut(actionId: ShortcutActionId) {
+    const next = clonePlain(draft);
+    next.shortcuts = {
+      ...DEFAULT_SHORTCUTS,
+      ...(next.shortcuts ?? {}),
+      [actionId]: DEFAULT_SHORTCUTS[actionId],
+    };
+    capturingShortcutId = null;
+    shortcutMessage = {
+      error: false,
+      text: `Restored default shortcut (${formatAccelerator(DEFAULT_SHORTCUTS[actionId])}).`,
+    };
+    commit(next);
+  }
+
+  function resetAllShortcuts() {
+    const next = clonePlain(draft);
+    next.shortcuts = { ...DEFAULT_SHORTCUTS };
+    capturingShortcutId = null;
+    shortcutMessage = {
+      error: false,
+      text: 'Restored all default shortcuts.',
+    };
+    commit(next);
+  }
+
+  function handleWindowShortcutKeydown(e: KeyboardEvent) {
+    if (capturingShortcutId) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        capturingShortcutId = null;
+        shortcutMessage = null;
+        return;
+      }
+      const accel = eventToAccelerator(e);
+      if (!accel) {
+        return;
+      }
+      updateShortcutBinding(capturingShortcutId, accel);
+      return;
+    }
+    if (e.key === 'Escape') onClose();
+  }
 </script>
 
 <svelte:window
-  onkeydown={(e) => {
-    if (e.key === 'Escape') onClose();
-  }}
+  onkeydown={handleWindowShortcutKeydown}
 />
 
 <div class="w-full h-full p-2">
@@ -220,7 +301,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       onmousedown={handleDragRegionMouseDown}
-      class="px-4 py-3 border-b border-white/10 bg-white/[0.03] flex items-center justify-between select-none cursor-grab active:cursor-grabbing shrink-0"
+      class="px-4 py-3 border-b border-white/10 bg-white/[0.03] flex items-center justify-between flex-wrap gap-2 select-none cursor-grab active:cursor-grabbing shrink-0"
     >
       <div class="flex items-center gap-2 min-w-0">
         <span class="h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0 pointer-events-none"></span>
@@ -288,7 +369,7 @@
     {/if}
 
     <!-- Navigation Pills -->
-    <div class="px-4 py-2 border-b border-white/10 flex items-center gap-1 overflow-x-auto shrink-0">
+    <div class="px-4 py-2 border-b border-white/10 flex items-center flex-wrap gap-1 shrink-0">
       {#each [
         { id: 'models', label: 'AI Models', icon: Cpu },
         { id: 'voice', label: 'Audio & Whisper', icon: Mic },
@@ -1177,19 +1258,101 @@
                 </p>
               {/if}
             {/if}
+
+            <div class="flex items-center justify-between gap-4 pt-1 border-t border-white/10">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium">Toolbar to Chatbox Gap ({Math.max(12, draft.windowGapPx)} px)</span>
+              </div>
+              <input
+                type="range"
+                min="12"
+                max="36"
+                step="2"
+                value={Math.max(12, draft.windowGapPx)}
+                oninput={(e) => {
+                  const next = clonePlain(draft);
+                  next.windowGapPx = Number(e.currentTarget.value);
+                  commit(next);
+                }}
+                class="w-36 accent-emerald-400"
+              />
+            </div>
           </div>
 
-          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-              Global Shortcuts
+          <div
+            class="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5"
+            data-shortcut-capturing={capturingShortcutId ? 'true' : 'false'}
+          >
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Global Shortcuts
+                </div>
+                <div class="text-[10px] text-slate-400">
+                  Click any shortcut button and press your custom key combination (e.g. <kbd class="font-mono text-slate-200">Ctrl+Alt+S</kbd> or <kbd class="font-mono text-slate-200">F8</kbd>).
+                </div>
+              </div>
+              <button
+                type="button"
+                onclick={resetAllShortcuts}
+                class="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[10px] font-medium text-slate-200 cursor-pointer shrink-0"
+              >
+                <RotateCcw class="w-3 h-3" />
+                Reset Shortcuts
+              </button>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-              {#each GLOBAL_SHORTCUTS as sc (sc.keys)}
-                <div class="flex items-center justify-between">
-                  <span class="text-slate-300">{sc.action}</span>
-                  <kbd class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-emerald-200">{sc.keys}</kbd>
+
+            {#if shortcutMessage}
+              <div
+                class="rounded-lg px-2.5 py-1.5 text-[10px] {shortcutMessage.error
+                  ? 'bg-rose-500/15 border border-rose-400/30 text-rose-200'
+                  : 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-200'}"
+              >
+                {shortcutMessage.text}
+              </div>
+            {/if}
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              {#each SHORTCUT_ACTIONS as sc (sc.id)}
+                {@const currentAccel = resolveShortcut(draft.shortcuts, sc.id)}
+                {@const isCapturing = capturingShortcutId === sc.id}
+                {@const isCustom = currentAccel !== sc.defaultAccelerator}
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/25 px-2.5 py-1.5">
+                  <span class="text-slate-200 truncate">{sc.action}</span>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      data-shortcut-action={sc.id}
+                      onclick={() => {
+                        shortcutMessage = null;
+                        capturingShortcutId = isCapturing ? null : sc.id;
+                      }}
+                      class="font-mono text-[10px] px-2 py-0.5 rounded border transition-colors cursor-pointer {isCapturing
+                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100 animate-pulse'
+                        : isCustom
+                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                          : 'border-white/10 bg-white/10 text-emerald-200 hover:bg-white/20'}"
+                      title={isCapturing ? 'Press desired keys (Esc cancels)' : 'Click to customize shortcut'}
+                    >
+                      {isCapturing ? 'Press keys...' : formatAccelerator(currentAccel)}
+                    </button>
+                    {#if isCustom}
+                      <button
+                        type="button"
+                        onclick={() => resetSingleShortcut(sc.id)}
+                        class="rounded p-0.5 text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                        title={`Reset to ${formatAccelerator(sc.defaultAccelerator)}`}
+                      >
+                        <RotateCcw class="w-3 h-3" />
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               {/each}
+              <div class="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-black/20 px-2.5 py-1.5 opacity-80">
+                <span class="text-slate-300 truncate">Stop auto-typing or cancel snip</span>
+                <kbd class="font-mono text-[10px] px-2 py-0.5 rounded bg-white/10 text-slate-300">Esc</kbd>
+              </div>
             </div>
           </div>
         </div>

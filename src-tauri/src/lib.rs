@@ -223,6 +223,7 @@ fn reset_settings_to_defaults(
     let _ = state
         .coordinator
         .apply_stealth_to_all(&app, &next.stealth)?;
+    sync_global_shortcuts(&app, &next.shortcuts);
     let _ = app.emit("hud:settings-updated", &next);
     info!("all settings restored to defaults");
     Ok(build_bootstrap_payload(&state))
@@ -260,16 +261,22 @@ fn update_settings(
     state: State<AppState>,
     next: AppSettings,
 ) -> Result<StealthStatus, String> {
+    let next = config::settings::normalize_loaded_settings(next);
     save_settings(&app, &next)?;
-    let prev_stealth = {
+    let (prev_stealth, prev_shortcuts, prev_gap) = {
         let mut guard = state
             .settings
             .lock()
             .map_err(|_| "settings lock poisoned".to_string())?;
         let old = guard.stealth.clone();
+        let old_shortcuts = guard.shortcuts.clone();
+        let old_gap = guard.window_gap_px;
         *guard = next.clone();
-        old
+        (old, old_shortcuts, old_gap)
     };
+    if prev_shortcuts != next.shortcuts {
+        sync_global_shortcuts(&app, &next.shortcuts);
+    }
     let stealth = if stealth_hw_changed(&prev_stealth, &next.stealth) {
         state
             .coordinator
@@ -281,6 +288,9 @@ fn update_settings(
         status.layered_stripped = !next.stealth.click_through;
         status
     };
+    if next.window_gap_px != prev_gap && state.coordinator.snapshot().answer_open {
+        let _ = state.coordinator.open_answer_deck(&app, next.window_gap_px);
+    }
     let _ = app.emit("hud:settings-updated", &next);
     Ok(stealth)
 }
@@ -302,12 +312,14 @@ fn toggle_hud_visibility(
     app: AppHandle,
     state: State<AppState>,
 ) -> Result<HudVisibilitySnapshot, String> {
-    let stealth = state
+    let (stealth, gap_px) = state
         .settings
         .lock()
-        .map(|s| s.stealth.clone())
-        .unwrap_or_default();
-    state.coordinator.toggle_all_visibility(&app, &stealth)
+        .map(|s| (s.stealth.clone(), s.window_gap_px))
+        .unwrap_or_else(|_| (Default::default(), 14));
+    state
+        .coordinator
+        .toggle_all_visibility(&app, &stealth, gap_px)
 }
 
 fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibilitySnapshot, String> {
@@ -1516,38 +1528,37 @@ fn quit_app(app: AppHandle, state: State<AppState>) {
     app.exit(0);
 }
 
-fn register_global_shortcuts(app: &AppHandle) {
+fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap<String, String>) {
     let gs = app.global_shortcut();
-    let specs: &[(&str, &str)] = &[
-        ("CommandOrControl+Shift+V", "visibility"),
-        ("CommandOrControl+Alt+Q", "panic"),
-        ("Alt+A", "click_through"),
-        ("CommandOrControl+Shift+S", "snap"),
-        ("CommandOrControl+Shift+A", "snip"),
-        ("Alt+R", "mic_toggle"),
-        ("CommandOrControl+Shift+C", "chat_focus"),
-        ("CommandOrControl+Shift+Comma", "chat_prev"),
-        ("CommandOrControl+Shift+Period", "chat_next"),
-        ("CommandOrControl+Comma", "settings"),
-    ];
+    let _ = gs.unregister_all();
+    SETTINGS_HOTKEY_REGISTERED.store(false, Ordering::Release);
+    CHAT_PREV_HOTKEY_REGISTERED.store(false, Ordering::Release);
+    CHAT_NEXT_HOTKEY_REGISTERED.store(false, Ordering::Release);
 
-    for (accelerator, action) in specs {
-        let action_name = (*action).to_string();
-        if let Err(err) = gs.on_shortcut(*accelerator, move |app_handle, _shortcut, event| {
+    let canonical = config::settings::default_shortcuts();
+    for action in canonical.keys() {
+        let accelerator = shortcuts
+            .get(action)
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| canonical[action].as_str());
+        let action_name = action.clone();
+        if let Err(err) = gs.on_shortcut(accelerator, move |app_handle, _shortcut, event| {
             if event.state != ShortcutState::Pressed {
                 return;
             }
             let state = app_handle.state::<AppState>();
             match action_name.as_str() {
                 "visibility" => {
-                    let stealth = state
+                    let (stealth, gap_px) = state
                         .settings
                         .lock()
-                        .map(|s| s.stealth.clone())
-                        .unwrap_or_default();
+                        .map(|s| (s.stealth.clone(), s.window_gap_px))
+                        .unwrap_or_else(|_| (Default::default(), 14));
                     let _ = state
                         .coordinator
-                        .toggle_all_visibility(app_handle, &stealth);
+                        .toggle_all_visibility(app_handle, &stealth, gap_px);
                 }
                 "panic" => {
                     let _ = execute_panic_wipe(app_handle, &state);
@@ -1582,7 +1593,7 @@ fn register_global_shortcuts(app: &AppHandle) {
                     let _ = app_handle.emit("hud:shortcut-mic", ());
                 }
                 "chat_focus" => {
-                    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(10);
+                    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
                     let _ = state.coordinator.open_answer_deck(app_handle, gap);
                     let _ = app_handle.emit("hud:focus-followup", ());
                 }
@@ -1598,15 +1609,15 @@ fn register_global_shortcuts(app: &AppHandle) {
                 _ => {}
             }
         }) {
-            warn!(shortcut = %accelerator, error = %err, "failed registering global shortcut");
-            match *action {
+            warn!(shortcut = %accelerator, action = %action, error = %err, "failed registering global shortcut");
+            match action.as_str() {
                 "settings" => SETTINGS_HOTKEY_REGISTERED.store(false, Ordering::Release),
                 "chat_prev" => CHAT_PREV_HOTKEY_REGISTERED.store(false, Ordering::Release),
                 "chat_next" => CHAT_NEXT_HOTKEY_REGISTERED.store(false, Ordering::Release),
                 _ => {}
             }
         } else {
-            match *action {
+            match action.as_str() {
                 "settings" => SETTINGS_HOTKEY_REGISTERED.store(true, Ordering::Release),
                 "chat_prev" => CHAT_PREV_HOTKEY_REGISTERED.store(true, Ordering::Release),
                 "chat_next" => CHAT_NEXT_HOTKEY_REGISTERED.store(true, Ordering::Release),
@@ -1664,6 +1675,7 @@ pub fn run() {
 
             let pipeline = Arc::new(PipelineRuntime::new(models_dir));
             pipeline.set_history(chats.active_history_messages());
+            let initial_shortcuts = loaded.shortcuts.clone();
             app.manage(AppState {
                 settings: Mutex::new(loaded),
                 profile: Mutex::new(profile),
@@ -1679,7 +1691,7 @@ pub fn run() {
                 #[cfg(target_os = "linux")]
                 typer: LinuxKeyTyper::default(),
             });
-            register_global_shortcuts(app.handle());
+            sync_global_shortcuts(app.handle(), &initial_shortcuts);
             let startup_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(220)).await;

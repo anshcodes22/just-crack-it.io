@@ -89,7 +89,7 @@
     onSolveTranscript,
     onToggleMic,
     onOpenSettings,
-    onOpenUrl,
+    onOpenUrl: _onOpenUrl,
     onCopyText,
     onAutoTypeText,
     onStartTapType,
@@ -327,7 +327,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       onmousedown={handleDragRegionMouseDown}
-      class="h-9 px-3 border-b border-white/10 bg-white/[0.03] flex items-center justify-between gap-2 shrink-0 select-none cursor-grab active:cursor-grabbing"
+      class="min-h-9 px-3 py-1 border-b border-white/10 bg-white/[0.03] flex items-center justify-between flex-wrap gap-2 shrink-0 select-none cursor-grab active:cursor-grabbing"
     >
       <div class="flex items-center gap-2 min-w-0">
         <GripHorizontal class="w-3.5 h-3.5 text-slate-500 shrink-0 pointer-events-none" />
@@ -826,21 +826,9 @@
 
       <div class="flex items-center justify-between px-1 text-[10px] text-slate-500">
         <span>Active mode: <span class="text-slate-400 font-mono">{settings.activeSkill}</span></span>
-        <div class="flex items-center gap-2.5">
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://github.com/anshcodes22')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            @AnshCodes
-          </button>
-          <button
-            type="button"
-            onclick={() => onOpenUrl?.('https://github.com/anshcodes22/just-crack-it.io')}
-            class="hover:text-emerald-300 transition-colors cursor-pointer"
-          >
-            CrackIt
-          </button>
+        <div class="flex items-center gap-2.5 pointer-events-none select-none">
+          <span>@AnshCodes</span>
+          <span>CrackIt</span>
         </div>
       </div>
     </div>

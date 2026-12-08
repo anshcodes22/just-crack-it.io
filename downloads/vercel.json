@@ -1,0 +1,24 @@
+{
+  "redirects": [
+    {
+      "source": "/downloads/windows/CrackIt-setup.exe",
+      "destination": "https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-setup.exe",
+      "permanent": false
+    },
+    {
+      "source": "/downloads/windows",
+      "destination": "https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-setup.exe",
+      "permanent": false
+    },
+    {
+      "source": "/downloads/ubuntu/CrackIt-amd64.deb",
+      "destination": "https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-amd64.deb",
+      "permanent": false
+    },
+    {
+      "source": "/downloads/ubuntu",
+      "destination": "https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-amd64.deb",
+      "permanent": false
+    }
+  ]
+}

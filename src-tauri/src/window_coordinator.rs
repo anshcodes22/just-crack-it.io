@@ -18,7 +18,7 @@ use crate::platform::windows::stealth::{
 };
 
 pub const ALL_OVERLAY_LABELS: [&str; 5] = ["pill", "answer", "snipper", "settings", "onboarding"];
-pub const PILL_WIDTH_LOGICAL: i32 = 560;
+pub const PILL_WIDTH_LOGICAL: i32 = 700;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
 pub const PILL_HEIGHT_BANNER: i32 = 88;
 pub const PILL_HEIGHT_POPOVER: i32 = 236;
@@ -222,6 +222,7 @@ impl WindowCoordinator {
         &self,
         app: &AppHandle,
         stealth: &StealthConfig,
+        gap_px: u32,
     ) -> Result<HudVisibilitySnapshot, String> {
         let (next_visible, has_origin, answer_open, settings_open, onboarding_open) = {
             let mut guard = self
@@ -267,8 +268,8 @@ impl WindowCoordinator {
             if let Some(pill) = app.get_webview_window("pill") {
                 show_no_activate(&pill, true)?;
             }
-            if answer_open && let Some(answer) = app.get_webview_window("answer") {
-                show_no_activate(&answer, true)?;
+            if answer_open {
+                let _ = self.open_answer_deck(app, gap_px);
             }
             if settings_open && let Some(settings_win) = app.get_webview_window("settings") {
                 set_focus_unlock_flag(true);
@@ -297,7 +298,7 @@ impl WindowCoordinator {
             return Ok(false);
         }
         if !snap.hud_visible {
-            self.toggle_all_visibility(app, stealth)?;
+            self.toggle_all_visibility(app, stealth, 14)?;
             return Ok(true);
         }
         if let Some(pill) = app.get_webview_window("pill") {
@@ -414,9 +415,20 @@ impl WindowCoordinator {
 
         let scale = pill.scale_factor().unwrap_or(1.0);
         let answer_scale = answer.scale_factor().unwrap_or(scale);
-        let pill_pos = pill.outer_position().map_err(|e| e.to_string())?;
+        let stored_origin = self.state.lock().ok().and_then(|g| g.pill_origin);
+        let mut pill_pos = match pill.outer_position() {
+            Ok(pos) => pos,
+            Err(_) => {
+                if let Some((ox, oy)) = stored_origin {
+                    tauri::PhysicalPosition::new(ox, oy)
+                } else {
+                    return Err("failed resolving pill window position".to_string());
+                }
+            }
+        };
         let pill_w_physical = (f64::from(PILL_WIDTH_LOGICAL) * scale).round() as i32;
-        let gap_physical = (f64::from(gap_px) * scale).round() as i32;
+        let effective_gap = gap_px.max(12);
+        let gap_physical = (f64::from(effective_gap) * scale).round() as i32;
         let banner_open = self
             .state
             .lock()
@@ -428,15 +440,15 @@ impl WindowCoordinator {
             PILL_HEIGHT_COLLAPSED
         };
         let pill_h_physical = (f64::from(pill_logical_h) * scale).round() as i32;
-        let default_w = (760.0 * scale).round() as i32;
-        let default_h = (480.0 * scale).round() as i32;
+        let default_w = (820.0 * scale).round() as i32;
+        let default_h = (520.0 * scale).round() as i32;
 
         // Convert prior physical size to logical via answer's own DPI before applying Pill's monitor DPI.
         let (width_physical, answer_h_physical) = match answer.outer_size() {
             Ok(sz) => {
                 let logical_w = f64::from(sz.width) / answer_scale.max(0.5);
                 let logical_h = f64::from(sz.height) / answer_scale.max(0.5);
-                if logical_w >= 520.0 && logical_h >= 280.0 {
+                if logical_w >= 620.0 && logical_h >= 340.0 {
                     (
                         (logical_w * scale).round() as i32,
                         (logical_h * scale).round() as i32,
@@ -448,34 +460,47 @@ impl WindowCoordinator {
             _ => (default_w, default_h),
         };
 
-        let mut target_x = pill_pos.x - (width_physical - pill_w_physical) / 2;
-        let mut target_y = pill_pos.y + pill_h_physical + gap_physical;
-        if let Ok(Some(mon)) = pill.current_monitor() {
-            let mon_pos = mon.position();
-            let mon_w = mon.size().width as i32;
-            let mon_h = mon.size().height as i32;
-            let max_x = mon_pos.x + (mon_w - width_physical).max(0);
-            let max_y = mon_pos.y + (mon_h - answer_h_physical).max(0);
-            target_x = target_x.clamp(mon_pos.x, max_x);
-            if target_y > max_y {
-                let above_y = pill_pos.y - answer_h_physical - gap_physical;
-                target_y = if above_y >= mon_pos.y { above_y } else { max_y };
-            }
-            target_y = target_y.clamp(mon_pos.y, max_y);
+        let monitor_bounds = pill.current_monitor().ok().flatten().map(|mon| {
+            let pos = mon.position();
+            let size = mon.size();
+            (pos.x, pos.y, size.width as i32, size.height as i32)
+        });
+        let placement = compute_answer_below_pill_rect(
+            pill_pos.x,
+            pill_pos.y,
+            pill_w_physical,
+            pill_h_physical,
+            width_physical,
+            answer_h_physical,
+            gap_physical,
+            (220.0 * scale).round() as i32,
+            monitor_bounds,
+        );
+
+        if placement.adjusted_pill_y != pill_pos.y {
+            pill_pos.y = placement.adjusted_pill_y;
+            let _ = set_rect_no_activate(
+                &pill,
+                pill_pos.x,
+                pill_pos.y,
+                pill_w_physical,
+                pill_h_physical,
+            );
         }
 
         let focus_allowed = self.state.lock().map(|g| g.focus_unlocked).unwrap_or(false);
         set_focusable_flag(&answer, focus_allowed);
-        set_rect_no_activate(
-            &answer,
-            target_x,
-            target_y,
-            width_physical,
-            answer_h_physical,
-        )?;
+        set_rect_no_activate(&answer, placement.x, placement.y, placement.w, placement.h)?;
         show_no_activate(&answer, true)?;
+        #[cfg(not(target_os = "windows"))]
+        {
+            // GNOME/Mutter may ignore position changes made while a window is hidden.
+            let _ =
+                set_rect_no_activate(&answer, placement.x, placement.y, placement.w, placement.h);
+        }
 
         if let Ok(mut guard) = self.state.lock() {
+            guard.pill_origin = Some((pill_pos.x, pill_pos.y));
             guard.answer_open = true;
             guard.hud_visible = true;
         }
@@ -845,6 +870,57 @@ async fn watch_popover_outside_interaction(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AnswerDeckPlacement {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    adjusted_pill_y: i32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_answer_below_pill_rect(
+    pill_x: i32,
+    pill_y: i32,
+    pill_w: i32,
+    pill_h: i32,
+    desired_w: i32,
+    desired_h: i32,
+    gap: i32,
+    min_answer_h: i32,
+    monitor: Option<(i32, i32, i32, i32)>,
+) -> AnswerDeckPlacement {
+    let mut x = pill_x - (desired_w - pill_w) / 2;
+    let mut adjusted_pill_y = pill_y;
+    let mut y = adjusted_pill_y + pill_h + gap;
+    let mut w = desired_w;
+    let mut h = desired_h;
+
+    if let Some((mon_x, mon_y, mon_w, mon_h)) = monitor {
+        w = w.min(mon_w.max(240));
+        let max_x = mon_x + (mon_w - w).max(0);
+        x = x.clamp(mon_x, max_x);
+
+        let mon_bottom = mon_y + mon_h;
+        let min_h = min_answer_h.min((mon_h - pill_h - gap).max(140));
+        if mon_bottom - y < min_h {
+            adjusted_pill_y = (mon_bottom - min_h - gap - pill_h).max(mon_y);
+            y = adjusted_pill_y + pill_h + gap;
+        }
+        let avail_h = (mon_bottom - y).max(min_h);
+        h = h.min(avail_h);
+    }
+
+    AnswerDeckPlacement {
+        x,
+        y,
+        w,
+        h,
+        adjusted_pill_y,
+    }
+}
+
 fn should_restore_hud_on_relaunch(hud_visible: bool, pill_actually_visible: bool) -> bool {
     !hud_visible || !pill_actually_visible
 }
@@ -852,6 +928,39 @@ fn should_restore_hud_on_relaunch(hud_visible: bool, pill_actually_visible: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answer_deck_always_opens_below_toolbar_with_gap() {
+        // Normal top-center placement
+        let top = compute_answer_below_pill_rect(
+            610,
+            14,
+            700,
+            48,
+            820,
+            520,
+            14,
+            220,
+            Some((0, 0, 1920, 1080)),
+        );
+        assert_eq!(top.y, 14 + 48 + 14);
+        assert_eq!(top.adjusted_pill_y, 14);
+
+        // Near bottom edge: never flips above pill; shrinks/lifts cleanly while staying below pill + gap
+        let low = compute_answer_below_pill_rect(
+            610,
+            900,
+            700,
+            48,
+            820,
+            520,
+            14,
+            220,
+            Some((0, 0, 1920, 1080)),
+        );
+        assert!(low.y >= low.adjusted_pill_y + 48 + 14);
+        assert!(low.y + low.h <= 1080);
+    }
 
     #[test]
     fn relaunch_restores_hud_when_hidden_or_pill_invisible() {

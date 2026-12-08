@@ -137,12 +137,15 @@ jobs:
 
           $staging = "release-artifacts"
           New-Item -ItemType Directory -Force $staging | Out-Null
-          Copy-Item $exe.FullName "$staging/"
+          Copy-Item $exe.FullName "$staging/$($exe.Name)"
+          Copy-Item $exe.FullName "$staging/CrackIt-setup.exe"
 
           # SHA-256 checksums
           $hashFile = "$staging/SHA256SUMS-windows.txt"
-          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Set-Content $hashFile
+          Get-ChildItem "$staging/*.exe" | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Set-Content $hashFile
 
           echo "EXE_NAME=$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append
           echo "STAGING=$staging" | Out-File -FilePath $env:GITHUB_ENV -Append
@@ -225,7 +228,13 @@ jobs:
       - name: Collect Linux installers & checksums
         run: |
           mkdir -p release-artifacts-linux
-          find src-tauri/target/release/bundle/deb -name '*.deb' -exec cp {} release-artifacts-linux/ \;
+          deb_file="$(find src-tauri/target/release/bundle/deb -name '*.deb' | head -n 1)"
+          if [ -z "$deb_file" ]; then
+            echo "No .deb found in src-tauri/target/release/bundle/deb" >&2
+            exit 1
+          fi
+          cp "$deb_file" "release-artifacts-linux/$(basename "$deb_file")"
+          cp "$deb_file" "release-artifacts-linux/CrackIt-amd64.deb"
           (cd release-artifacts-linux && sha256sum *.deb > SHA256SUMS-linux.txt)
 
       - name: Upload Linux build artifacts
@@ -259,9 +268,13 @@ jobs:
           {
             echo "## CrackIt ${GITHUB_REF_NAME} (Windows x64 & Linux Ubuntu x64)"
             echo ""
-            echo "**Native Tauri v2 + Rust + Svelte 5 installers.**"
+            echo "**Native Tauri v2 + Rust + Svelte 5 installers by AnshCodes.**"
             echo ""
-            echo "### Installers"
+            echo "### Direct Website / Latest Download URLs"
+            echo "- Windows (\`.exe\`): \`https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-setup.exe\`"
+            echo "- Ubuntu (\`.deb\`): \`https://github.com/anshcodes22/just-crack-it.io/releases/latest/download/CrackIt-amd64.deb\`"
+            echo ""
+            echo "### Release Files"
             ls -1 downloaded-artifacts | grep -v SHA256SUMS | sed 's/^/- `/' | sed 's/$/`/'
           } > RELEASE_NOTES.md
 

@@ -194,5 +194,6 @@ export interface AppSettings {
   typerTrimIndent: boolean;
   typerDelaySecs: number;
   typerTapEnabled: boolean;
+  shortcuts?: Record<string, string>;
   onboardingCompleted: boolean;
 }

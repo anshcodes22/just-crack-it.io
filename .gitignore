@@ -22,3 +22,7 @@ models/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Exported binary installers (keeps redirect files in downloads/ tracked)
+downloads/**/*.exe
+downloads/**/*.deb

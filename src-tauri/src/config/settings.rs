@@ -1,5 +1,6 @@
 use crate::platform::traits::StealthConfig;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -79,7 +80,27 @@ pub struct AppSettings {
     pub typer_delay_secs: u8,
     #[serde(default)]
     pub typer_tap_enabled: bool,
+    #[serde(default = "default_shortcuts")]
+    pub shortcuts: BTreeMap<String, String>,
     pub onboarding_completed: bool,
+}
+
+pub fn default_shortcuts() -> BTreeMap<String, String> {
+    [
+        ("snap", "CommandOrControl+Shift+S"),
+        ("snip", "CommandOrControl+Shift+A"),
+        ("visibility", "CommandOrControl+Shift+V"),
+        ("click_through", "Alt+A"),
+        ("mic_toggle", "Alt+R"),
+        ("chat_focus", "CommandOrControl+Shift+C"),
+        ("chat_prev", "CommandOrControl+Shift+Comma"),
+        ("chat_next", "CommandOrControl+Shift+Period"),
+        ("settings", "CommandOrControl+Comma"),
+        ("panic", "CommandOrControl+Alt+Q"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
 }
 
 impl Default for AppSettings {
@@ -96,7 +117,7 @@ impl Default for AppSettings {
             live_watch_enabled: false,
             live_watch_interval_ms: 2500,
             stealth: StealthConfig::default(),
-            window_gap_px: 10,
+            window_gap_px: 14,
             routes: vec![
                 ProviderRoute {
                     provider: LlmProviderId::Gemini,
@@ -145,6 +166,7 @@ impl Default for AppSettings {
             typer_trim_indent: true,
             typer_delay_secs: default_typer_delay_secs(),
             typer_tap_enabled: false,
+            shortcuts: default_shortcuts(),
             onboarding_completed: false,
         }
     }
@@ -164,6 +186,16 @@ pub fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     }
     settings.stealth.click_through = false;
     settings.typer_delay_secs = settings.typer_delay_secs.min(15);
+    settings.window_gap_px = settings.window_gap_px.clamp(12, 48);
+    for (action, accel) in default_shortcuts() {
+        let entry = settings
+            .shortcuts
+            .entry(action)
+            .or_insert_with(|| accel.clone());
+        if entry.trim().is_empty() {
+            *entry = accel;
+        }
+    }
     for preset in AppSettings::default().routes {
         if !settings
             .routes
@@ -293,6 +325,27 @@ mod tests {
             kept.routes
                 .iter()
                 .any(|r| r.provider == LlmProviderId::Groq && r.model == "qwen/qwen3.6-27b")
+        );
+    }
+
+    #[test]
+    fn custom_shortcuts_persist_and_missing_entries_backfill() {
+        let mut partial = AppSettings::default();
+        partial.shortcuts.remove("snap");
+        partial
+            .shortcuts
+            .insert("mic_toggle".to_string(), "Alt+M".to_string());
+        partial.window_gap_px = 0;
+
+        let normalized = normalize_loaded_settings(partial);
+        assert_eq!(normalized.window_gap_px, 12);
+        assert_eq!(
+            normalized.shortcuts.get("snap").map(String::as_str),
+            Some("CommandOrControl+Shift+S")
+        );
+        assert_eq!(
+            normalized.shortcuts.get("mic_toggle").map(String::as_str),
+            Some("Alt+M")
         );
     }
 }
