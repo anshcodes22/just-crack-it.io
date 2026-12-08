@@ -38,7 +38,7 @@ pub fn builtin_skill_prompt(skill_id: &str, coding_language: &str) -> String {
     }
 }
 
-/// Loads user override Markdown prompt if present under `%APPDATA%\OpenCluely\skills\<skill>.md`.
+/// Loads user override Markdown prompt if present under `%APPDATA%\CrackIt\skills\<skill>.md`.
 pub fn resolve_system_prompt(
     app: Option<&AppHandle>,
     skill_id: &str,

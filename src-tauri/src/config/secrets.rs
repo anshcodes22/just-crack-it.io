@@ -1,4 +1,4 @@
-const CREDENTIAL_PREFIX: &str = "OpenCluely:BYOK:";
+const CREDENTIAL_PREFIX: &str = "CrackIt:BYOK:";
 
 #[cfg(target_os = "windows")]
 mod imp {
@@ -25,7 +25,7 @@ mod imp {
 
         let target = HSTRING::from(target_name(provider));
         let mut secret_bytes = trimmed.as_bytes().to_vec();
-        let user = HSTRING::from("opencluely-local-user");
+        let user = HSTRING::from("crackit-local-user");
 
         let cred = CREDENTIALW {
             Flags: Default::default(),
@@ -105,7 +105,7 @@ mod imp {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
             .unwrap_or_else(std::env::temp_dir);
-        base.join("dev.opencluely.app").join("secrets.json")
+        base.join("dev.crackit.app").join("secrets.json")
     }
 
     fn read_map(path: &Path) -> BTreeMap<String, String> {

@@ -1629,7 +1629,7 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
 
 pub fn run() {
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "opencluely=info".into());
+        .unwrap_or_else(|_| "crackit=info".into());
     tracing_subscriber::registry()
         .with(env_filter)
         .with(tracing_subscriber::fmt::layer())
@@ -1664,8 +1664,8 @@ pub fn run() {
             let local_data = app
                 .path()
                 .app_local_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("OpenCluely"));
-            logger::init_log_file(local_data.join("logs").join("opencluely.log"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("CrackIt"));
+            logger::init_log_file(local_data.join("logs").join("crackit.log"));
             let models_dir = local_data.join("models");
 
             let coordinator = WindowCoordinator::default();

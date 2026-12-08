@@ -1,16 +1,16 @@
-; @OpenCluely V2 NSIS installer hooks
-; 1. Cleanly stops prior instances and removes legacy v1 installs before overwrite.
+; CrackIt NSIS installer hooks
+; 1. Cleanly stops prior instances and removes legacy installs before overwrite.
 ; 2. Verifies WebView2 runtime, Windows UI fonts (using system fonts when present), and resets onboarding state.
 
 !macro NSIS_HOOK_PREINSTALL
   ; Stop any running app instances so files can always be overwritten cleanly
-  nsExec::Exec 'taskkill /F /IM OpenCluely.exe /T'
-  nsExec::Exec 'taskkill /F /IM opencluely.exe /T'
+  nsExec::Exec 'taskkill /F /IM CrackIt.exe /T'
+  nsExec::Exec 'taskkill /F /IM crackit.exe /T'
   nsExec::Exec 'taskkill /F /IM TerminalHost.exe /T'
   Sleep 450
 
-  ; Remove legacy v1 / previous product install directories if present
-  RMDir /r "$LOCALAPPDATA\Programs\OpenCluely"
+  ; Remove legacy install directories if present
+  RMDir /r "$LOCALAPPDATA\Programs\CrackIt"
   RMDir /r "$LOCALAPPDATA\TerminalHost"
 
   ; Verify system UI fonts exist cleanly on Windows (bundled webfont fallback covers minimal systems)
@@ -26,6 +26,6 @@
   DetailPrint "WebView2 Runtime version: $0"
 
   ; Always start fresh from Onboarding -> Overlay on every install/update
-  Delete "$APPDATA\dev.opencluely.app\settings.json"
-  Delete "$APPDATA\opencluely\settings.json"
+  Delete "$APPDATA\dev.crackit.app\settings.json"
+  Delete "$APPDATA\crackit\settings.json"
 !macroend

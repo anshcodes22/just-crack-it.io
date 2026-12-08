@@ -771,7 +771,7 @@ mod tests {
     #[test]
     fn read_dropped_text_file_reads_valid_utf8_and_rejects_images() {
         let dir = std::env::temp_dir();
-        let file = dir.join("opencluely_drag_drop_test.txt");
+        let file = dir.join("crackit_drag_drop_test.txt");
         std::fs::write(&file, "Senior Rust & TypeScript Engineer").expect("write test fixture");
         let loaded = read_dropped_text_file(&file).expect("read dropped text");
         assert_eq!(loaded, "Senior Rust & TypeScript Engineer");

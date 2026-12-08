@@ -66,7 +66,7 @@
     typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent ?? '');
   const credentialStoreName = isWindows
     ? 'Windows Credential Manager'
-    : 'Local Secret Store (~/.config/dev.opencluely.app)';
+    : 'Local Secret Store (~/.config/dev.crackit.app)';
 
   const activeProvider = $derived(
     (draft.routes.find((r) => r.enabled)?.provider ?? 'gemini') as LlmProviderId

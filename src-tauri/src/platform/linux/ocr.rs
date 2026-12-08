@@ -31,7 +31,7 @@ impl OcrEngine for LinuxOcrEngine {
 
         let seq = NEXT_OCR_ID.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let tmp_path = std::env::temp_dir().join(format!("opencluely-ocr-{pid}-{seq}.png"));
+        let tmp_path = std::env::temp_dir().join(format!("crackit-ocr-{pid}-{seq}.png"));
         let _guard = TempFileGuard(tmp_path.clone());
         img.save(&tmp_path)
             .map_err(|e| format!("failed writing temporary OCR image: {e}"))?;

@@ -9,5 +9,5 @@ fn main() {
         }
     }
 
-    opencluely_lib::run();
+    crackit_lib::run();
 }
