@@ -386,7 +386,7 @@ impl WindowCoordinator {
         }
         self.sync_pill_height(&pill)?;
 
-        let watch_gen = POPOVER_WATCH_GEN
+        let _watch_gen = POPOVER_WATCH_GEN
             .fetch_add(1, Ordering::SeqCst)
             .saturating_add(1);
         #[cfg(target_os = "windows")]
@@ -395,7 +395,7 @@ impl WindowCoordinator {
             let initial_fg = foreground_hwnd_raw();
             let app_handle = app.clone();
             tauri::async_runtime::spawn(async move {
-                watch_popover_outside_interaction(app_handle, pill_hwnd, initial_fg, watch_gen)
+                watch_popover_outside_interaction(app_handle, pill_hwnd, initial_fg, _watch_gen)
                     .await;
             });
         }

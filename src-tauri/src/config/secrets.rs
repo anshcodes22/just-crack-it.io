@@ -141,7 +141,9 @@ mod imp {
         if trimmed.is_empty() {
             return delete_api_key(provider);
         }
-        let _guard = lock().lock().map_err(|_| "secrets lock poisoned".to_string())?;
+        let _guard = lock()
+            .lock()
+            .map_err(|_| "secrets lock poisoned".to_string())?;
         let path = secrets_file_path();
         let mut map = read_map(&path);
         map.insert(key_name(provider), trimmed.to_string());
@@ -158,7 +160,9 @@ mod imp {
     }
 
     pub fn delete_api_key(provider: &str) -> Result<(), String> {
-        let _guard = lock().lock().map_err(|_| "secrets lock poisoned".to_string())?;
+        let _guard = lock()
+            .lock()
+            .map_err(|_| "secrets lock poisoned".to_string())?;
         let path = secrets_file_path();
         if !path.exists() {
             return Ok(());

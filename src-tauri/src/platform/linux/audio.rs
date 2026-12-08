@@ -139,11 +139,15 @@ impl LinuxAudioCapture {
                 }
             }
 
-            if !stop.load(Ordering::Acquire) && let Some(mut err_pipe) = stderr_pipe {
+            if !stop.load(Ordering::Acquire)
+                && let Some(mut err_pipe) = stderr_pipe
+            {
                 let mut err_text = String::new();
                 let _ = err_pipe.read_to_string(&mut err_text);
                 let trimmed = err_text.trim();
-                if !trimmed.is_empty() && let Some(etx) = &err_tx {
+                if !trimmed.is_empty()
+                    && let Some(etx) = &err_tx
+                {
                     let _ = etx.send((source, format!("parec exited: {trimmed}")));
                 }
             }

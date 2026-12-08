@@ -1387,7 +1387,9 @@ fn handle_typer_result(app: &AppHandle, err: String, fallback_text: &str) -> Res
                 .to_string(),
         );
         #[cfg(target_os = "linux")]
-        return Err(format!("{err} Snippet copied to clipboard — press Ctrl+V to paste."));
+        return Err(format!(
+            "{err} Snippet copied to clipboard — press Ctrl+V to paste."
+        ));
     }
     Err(err)
 }
