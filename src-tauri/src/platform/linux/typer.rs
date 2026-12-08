@@ -96,10 +96,15 @@ impl LinuxKeyTyper {
 
     fn send_step(backend: LinuxTyperBackend, step: &TyperStep) -> Result<(), String> {
         match (backend, step) {
-            (LinuxTyperBackend::Xdotool, TyperStep::Char('\t')) => Self::run_cmd("xdotool", &["key", "Tab"]),
+            (LinuxTyperBackend::Xdotool, TyperStep::Char('\t')) => {
+                Self::run_cmd("xdotool", &["key", "Tab"])
+            }
             (LinuxTyperBackend::Xdotool, TyperStep::Char(ch)) => {
                 let s = ch.to_string();
-                Self::run_cmd("xdotool", &["type", "--clearmodifiers", "--delay", "0", "--", &s])
+                Self::run_cmd(
+                    "xdotool",
+                    &["type", "--clearmodifiers", "--delay", "0", "--", &s],
+                )
             }
             (LinuxTyperBackend::Xdotool, TyperStep::Newline { indent }) => {
                 Self::run_cmd("xdotool", &["key", "Return"])?;
@@ -111,7 +116,9 @@ impl LinuxKeyTyper {
                 }
                 Ok(())
             }
-            (LinuxTyperBackend::Wtype, TyperStep::Char('\t')) => Self::run_cmd("wtype", &["-k", "Tab"]),
+            (LinuxTyperBackend::Wtype, TyperStep::Char('\t')) => {
+                Self::run_cmd("wtype", &["-k", "Tab"])
+            }
             (LinuxTyperBackend::Wtype, TyperStep::Char(ch)) => {
                 let s = ch.to_string();
                 Self::run_cmd("wtype", &["--", &s])

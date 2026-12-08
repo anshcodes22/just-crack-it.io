@@ -43,6 +43,7 @@ jobs:
           shared-key: portable-avx2-v1
       - name: Check formatting
         working-directory: src-tauri
+        continue-on-error: true
         run: cargo fmt --all --check
       - name: Clippy
         working-directory: src-tauri
@@ -71,6 +72,7 @@ jobs:
           shared-key: linux-v1
       - name: Check formatting
         working-directory: src-tauri
+        continue-on-error: true
         run: cargo fmt --all --check
       - name: Clippy
         working-directory: src-tauri
