@@ -135,9 +135,9 @@ fn get_app_state(_app: AppHandle, state: State<AppState>) -> AppBootstrapPayload
 }
 
 const GITHUB_STATS_TTL: std::time::Duration = std::time::Duration::from_secs(300);
-const GITHUB_REPO_API: &str = "https://api.github.com/repos/TechyCSR/OpenCluely";
+const GITHUB_REPO_API: &str = "https://api.github.com/repos/anshcodes22/just-crack-it.io";
 const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/TechyCSR/OpenCluely/releases?per_page=100";
+    "https://api.github.com/repos/anshcodes22/just-crack-it.io/releases?per_page=100";
 
 #[tauri::command]
 async fn get_github_repo_stats(state: State<'_, AppState>) -> Result<GitHubRepoStats, String> {
@@ -151,13 +151,13 @@ async fn get_github_repo_stats(state: State<'_, AppState>) -> Result<GitHubRepoS
     let client = state.pipeline.http_client.clone();
     let repo_req = client
         .get(GITHUB_REPO_API)
-        .header("User-Agent", "OpenCluely-App")
+        .header("User-Agent", "CrackIt-App")
         .header("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(6))
         .send();
     let releases_req = client
         .get(GITHUB_RELEASES_API)
-        .header("User-Agent", "OpenCluely-App")
+        .header("User-Agent", "CrackIt-App")
         .header("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(6))
         .send();
@@ -195,7 +195,7 @@ async fn get_github_repo_stats(state: State<'_, AppState>) -> Result<GitHubRepoS
         stars,
         downloads,
         forks,
-        repo_url: "https://github.com/TechyCSR/OpenCluely".to_string(),
+        repo_url: "https://github.com/anshcodes22/just-crack-it.io".to_string(),
     };
     if let Ok(mut cache) = state.github_stats_cache.lock() {
         *cache = Some((std::time::Instant::now(), stats.clone()));
@@ -1383,7 +1383,7 @@ fn handle_typer_result(app: &AppHandle, err: String, fallback_text: &str) -> Res
         let _ = app.clipboard().write_text(fallback_text);
         #[cfg(target_os = "windows")]
         return Err(
-            "Target window is running as Administrator (Windows UIPI blocks typing from standard apps). Snippet copied to clipboard — press Ctrl+V to paste, or run @OpenCluely V2 as Administrator."
+            "Target window is running as Administrator (Windows UIPI blocks typing from standard apps). Snippet copied to clipboard — press Ctrl+V to paste, or run CrackIt as Administrator."
                 .to_string(),
         );
         #[cfg(target_os = "linux")]
@@ -1688,7 +1688,7 @@ pub fn run() {
                 st.coordinator
                     .ensure_startup_surfaces(&startup_handle, &current);
             });
-            info!("@OpenCluely V2 HUD & Native Core active");
+            info!("CrackIt HUD & Native Core active");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1762,5 +1762,5 @@ pub fn run() {
             quit_app
         ])
         .run(tauri::generate_context!())
-        .expect("error while running OpenCluely");
+        .expect("error while running CrackIt");
 }

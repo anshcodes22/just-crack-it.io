@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
 
-Write-Host "==> OpenCluely V2 Windows Setup" -ForegroundColor Cyan
+Write-Host "==> CrackIt Windows Setup" -ForegroundColor Cyan
 
 function Require-Command($Name, $Hint) {
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -43,7 +43,7 @@ if ($Build) {
   Write-Host "==> Building Windows NSIS installer..."
   npm run tauri:build:win
 } elseif ($Run) {
-  Write-Host "==> Launching OpenCluely V2 (Windows dev mode)..."
+  Write-Host "==> Launching CrackIt (Windows dev mode)..."
   npm run tauri:dev:win
 } else {
   Write-Host ""

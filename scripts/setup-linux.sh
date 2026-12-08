@@ -6,7 +6,7 @@ cd "$REPO_ROOT"
 
 MODE="${1:-}"
 
-echo "==> OpenCluely V2 Linux (Ubuntu) Setup"
+echo "==> CrackIt Linux (Ubuntu) Setup"
 
 if ! command -v apt-get >/dev/null 2>&1; then
   echo "Error: This setup script targets Ubuntu / Debian (apt-get not found)." >&2
@@ -64,7 +64,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 
 case "$MODE" in
   --run|--dev)
-    echo "==> Launching OpenCluely V2 (Linux dev mode)..."
+    echo "==> Launching CrackIt (Linux dev mode)..."
     npm run tauri:dev:linux
     ;;
   --build)

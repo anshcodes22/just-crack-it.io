@@ -151,7 +151,7 @@ jobs:
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: opencluely-v2-windows-x64
+          name: crackit-windows-x64
           path: ${{ env.STAGING }}/*
           retention-days: 30
 
@@ -231,7 +231,7 @@ jobs:
       - name: Upload Linux build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: opencluely-v2-linux-x64
+          name: crackit-linux-x64
           path: release-artifacts-linux/*
           retention-days: 30
 
@@ -257,7 +257,7 @@ jobs:
       - name: Generate categorized changelog
         run: |
           {
-            echo "## @OpenCluely ${GITHUB_REF_NAME} (Windows x64 & Linux Ubuntu x64)"
+            echo "## CrackIt ${GITHUB_REF_NAME} (Windows x64 & Linux Ubuntu x64)"
             echo ""
             echo "**Native Tauri v2 + Rust + Svelte 5 installers.**"
             echo ""
@@ -269,7 +269,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: '@OpenCluely ${{ github.ref_name }} (Windows & Linux)'
+          name: 'CrackIt ${{ github.ref_name }} (Windows & Linux)'
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}

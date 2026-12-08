@@ -829,17 +829,17 @@
         <div class="flex items-center gap-2.5">
           <button
             type="button"
-            onclick={() => onOpenUrl?.('https://techycsr.dev')}
+            onclick={() => onOpenUrl?.('https://github.com/anshcodes22')}
             class="hover:text-emerald-300 transition-colors cursor-pointer"
           >
-            @TechyCSR
+            @AnshCodes
           </button>
           <button
             type="button"
-            onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
+            onclick={() => onOpenUrl?.('https://github.com/anshcodes22/just-crack-it.io')}
             class="hover:text-emerald-300 transition-colors cursor-pointer"
           >
-            X @OpenCluely
+            CrackIt
           </button>
         </div>
       </div>

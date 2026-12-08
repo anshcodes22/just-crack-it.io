@@ -146,6 +146,8 @@ impl WindowCoordinator {
 
         for label in ALL_OVERLAY_LABELS {
             if let Some(win) = app.get_webview_window(label) {
+                #[cfg(not(target_os = "windows"))]
+                let _ = win.set_focusable(true);
                 let allow_focus = label == "settings" || label == "onboarding";
                 let per_win = per_window_stealth_config(label, &settings.stealth);
                 let st = apply_window_stealth_state(&win, &per_win, allow_focus)?;
@@ -726,7 +728,7 @@ fn show_no_activate(window: &WebviewWindow, topmost: bool) -> Result<(), String>
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = topmost;
+        let _ = window.set_always_on_top(topmost);
         window.show().map_err(|e| e.to_string())
     }
 }
@@ -783,7 +785,7 @@ fn set_focusable_flag(window: &WebviewWindow, focusable: bool) {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = window.set_focusable(focusable);
+        let _ = (window, focusable);
     }
 }
 

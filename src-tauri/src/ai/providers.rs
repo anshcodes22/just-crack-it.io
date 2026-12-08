@@ -227,8 +227,11 @@ where
             }
             if provider == LlmProviderId::Openrouter {
                 builder = builder
-                    .header("HTTP-Referer", "https://github.com/TechyCSR/OpenCluely")
-                    .header("X-Title", "OpenCluely");
+                    .header(
+                        "HTTP-Referer",
+                        "https://github.com/anshcodes22/just-crack-it.io",
+                    )
+                    .header("X-Title", "CrackIt");
             }
 
             builder

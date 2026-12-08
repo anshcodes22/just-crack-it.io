@@ -1,8 +1,8 @@
 [package]
 name = "opencluely"
 version = "2.0.2"
-description = "Private stealth desktop AI copilot built with Tauri v2 and Rust"
-authors = ["OpenCluely Contributors"]
+description = "CrackIt — private stealth desktop AI copilot built with Tauri v2 and Rust"
+authors = ["AnshCodes"]
 edition = "2024"
 rust-version = "1.92"
 

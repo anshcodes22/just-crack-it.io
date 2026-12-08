@@ -232,9 +232,9 @@
         </span>
         <button
           type="button"
-          onclick={() => onOpenUrl?.(githubStats?.repoUrl ?? 'https://github.com/TechyCSR/OpenCluely')}
+          onclick={() => onOpenUrl?.(githubStats?.repoUrl ?? 'https://github.com/anshcodes22/just-crack-it.io')}
           class="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 text-[10px] font-mono text-amber-200 transition-colors cursor-pointer shrink-0"
-          title="Star TechyCSR/OpenCluely on GitHub"
+          title="Star CrackIt on GitHub"
         >
           <Star class="w-3 h-3 text-amber-300 fill-amber-300" />
           <span>{githubStats ? githubStats.stars.toLocaleString() : 'GitHub'}</span>
@@ -760,7 +760,7 @@
                   <Info class="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div class="text-[11px] text-slate-400">Tailors how OpenCluely formats solutions</div>
+              <div class="text-[11px] text-slate-400">Tailors how CrackIt formats solutions</div>
             </div>
             <DropdownMenu
               compact={false}
@@ -959,7 +959,7 @@
             </div>
             {#if openInfoKey === 'trimIndent'}
               <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                VS Code, LeetCode, and online editors auto-indent after Enter. When ON, OpenCluely clears the editor's guessed indent on each newline and types the snippet's exact spaces so Python dedents and brace languages stay aligned.
+                VS Code, LeetCode, and online editors auto-indent after Enter. When ON, CrackIt clears the editor's guessed indent on each newline and types the snippet's exact spaces so Python dedents and brace languages stay aligned.
               </p>
             {/if}
           </div>
@@ -1056,7 +1056,7 @@
               </div>
               {#if openInfoKey === 'hideShare'}
                 <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                  You see OpenCluely normally on your monitor, while anyone watching your screen share or recording sees only your desktop behind it.
+                  You see CrackIt normally on your monitor, while anyone watching your screen share or recording sees only your desktop behind it.
                 </p>
               {/if}
             </div>
@@ -1143,7 +1143,7 @@
               </div>
               {#if openInfoKey === 'clickThrough'}
                 <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-                  Lets you click buttons behind OpenCluely without moving it. Press Alt+A anytime to turn clicks back on. Settings stays clickable.
+                  Lets you click buttons behind CrackIt without moving it. Press Alt+A anytime to turn clicks back on. Settings stays clickable.
                 </p>
               {/if}
             </div>
@@ -1183,7 +1183,7 @@
             <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
               Global Shortcuts
             </div>
-            <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
               {#each GLOBAL_SHORTCUTS as sc (sc.keys)}
                 <div class="flex items-center justify-between">
                   <span class="text-slate-300">{sc.action}</span>
@@ -1304,7 +1304,7 @@
         </div>
       {:else}
         <div class="space-y-3.5">
-          <!-- @OpenCluely V2 App Card -->
+          <!-- CrackIt App Card -->
           <div class="rounded-2xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/12 via-white/[0.02] to-cyan-500/10 p-4 space-y-3">
             <div class="flex items-start justify-between gap-3 flex-wrap">
               <div class="flex items-center gap-3">
@@ -1313,13 +1313,13 @@
                 </div>
                 <div>
                   <div class="flex items-center gap-2">
-                    <h2 class="text-sm font-semibold text-white">@OpenCluely V2</h2>
+                    <h2 class="text-sm font-semibold text-white">CrackIt</h2>
                     <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">
-                      Windows x64
+                      Windows & Linux
                     </span>
                   </div>
                   <p class="text-[11px] text-slate-300 mt-0.5">
-                    100% private, screen-share invisible desktop AI copilot with zero telemetry or cloud accounts.
+                    100% private, stealth desktop AI copilot with zero telemetry or cloud accounts.
                   </p>
                 </div>
               </div>
@@ -1343,65 +1343,51 @@
               {/if}
             </div>
 
-            <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-300">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
               <div class="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
-                <span class="font-medium text-white">Invisible Overlay:</span> Hidden from Zoom, Meet, Teams, Discord & OBS without stealing window focus.
+                <span class="font-medium text-white">Invisible Overlay:</span> Hidden from Zoom, Meet, Teams, Discord & OBS on Windows without stealing window focus.
               </div>
               <div class="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
-                <span class="font-medium text-white">Offline Voice & Screen:</span> Local Whisper audio + fast Windows OCR + Code Sidebar & Play/Pause typing.
+                <span class="font-medium text-white">Offline Voice & Screen:</span> Local Whisper audio + fast OCR + Code Sidebar & Play/Pause typing.
               </div>
             </div>
           </div>
 
-          <!-- Author Card (@TechyCSR) -->
+          <!-- Author Card (@AnshCodes) -->
           <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div>
                 <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-300">Author & Maintainer</div>
-                <div class="text-sm font-semibold text-white mt-0.5">@TechyCSR</div>
+                <div class="text-sm font-semibold text-white mt-0.5">@AnshCodes</div>
               </div>
               <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-300">Open Source Creator</span>
             </div>
             <p class="text-[11px] text-slate-300 leading-relaxed">
-              Built & maintained by <strong class="text-white">@TechyCSR</strong> — focused on fast, private, local-first desktop AI tools built in Rust, Tauri, and Svelte.
+              Built & maintained by <strong class="text-white">@AnshCodes</strong> — focused on fast, private, local-first desktop AI tools built in Rust, Tauri, and Svelte.
             </p>
             <div class="flex items-center gap-2 flex-wrap pt-0.5">
               <button
                 type="button"
-                onclick={() => onOpenUrl?.('https://techycsr.dev')}
+                onclick={() => onOpenUrl?.('https://github.com/anshcodes22')}
                 class="rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 px-3 py-1.5 text-[11px] font-medium text-emerald-100 cursor-pointer"
               >
-                Website · techycsr.dev
+                GitHub · @AnshCodes
               </button>
               <button
                 type="button"
-                onclick={() => onOpenUrl?.('https://github.com/TechyCSR')}
+                onclick={() => onOpenUrl?.('https://github.com/anshcodes22/just-crack-it.io')}
                 class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
               >
-                GitHub · @TechyCSR
-              </button>
-              <button
-                type="button"
-                onclick={() => onOpenUrl?.('https://github.com/TechyCSR/OpenCluely')}
-                class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
-              >
-                OpenCluely Repo
-              </button>
-              <button
-                type="button"
-                onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
-                class="rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-medium text-slate-100 cursor-pointer"
-              >
-                X · @OpenCluely
+                CrackIt Repo
               </button>
             </div>
           </div>
 
-          <!-- Windows Compatibility Notes -->
+          <!-- Platform Compatibility Notes -->
           <div class="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 space-y-1.5 text-[11px] text-slate-400">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Windows Notes</div>
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Platform Notes</div>
             <p>
-              <strong class="text-slate-200">Administrator Windows:</strong> Windows blocks standard apps from auto-typing into apps running as Administrator. If blocked, OpenCluely copies your snippet to clipboard automatically so you can press <kbd class="font-mono text-slate-200">Ctrl+V</kbd>.
+              <strong class="text-slate-200">Administrator Windows:</strong> Windows blocks standard apps from auto-typing into apps running as Administrator. If blocked, CrackIt copies your snippet to clipboard automatically so you can press <kbd class="font-mono text-slate-200">Ctrl+V</kbd>.
             </p>
             <p>
               <strong class="text-slate-200">SmartScreen on Direct Downloads:</strong> Unsigned public builds show <em>More info → Run anyway</em> on first install until signed with an Authenticode certificate.
@@ -1413,21 +1399,21 @@
 
     <!-- Footer -->
     <div class="px-4 py-2 border-t border-white/10 bg-black/25 flex items-center justify-between text-[10px] text-slate-500 shrink-0">
-      <span>@OpenCluely V2 · 100% Local & Private</span>
+      <span>CrackIt · 100% Local & Private</span>
       <div class="flex items-center gap-3">
         <button
           type="button"
-          onclick={() => onOpenUrl?.('https://techycsr.dev')}
+          onclick={() => onOpenUrl?.('https://github.com/anshcodes22')}
           class="hover:text-emerald-300 transition-colors cursor-pointer"
         >
-          @TechyCSR
+          @AnshCodes
         </button>
         <button
           type="button"
-          onclick={() => onOpenUrl?.('https://x.com/OpenCluely')}
+          onclick={() => onOpenUrl?.('https://github.com/anshcodes22/just-crack-it.io')}
           class="hover:text-emerald-300 transition-colors cursor-pointer"
         >
-          X @OpenCluely
+          GitHub · CrackIt
         </button>
       </div>
     </div>

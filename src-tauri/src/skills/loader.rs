@@ -32,7 +32,7 @@ pub fn builtin_skill_prompt(skill_id: &str, coding_language: &str) -> String {
         "general" => "You are a sharp, direct engineering & meeting copilot.\n\
             Answer questions, live dictation, and screen queries clearly and concisely with structured Markdown."
             .to_string(),
-        _ => "You are OpenCluely, a concise, accurate engineering copilot.\n\
+        _ => "You are CrackIt, a concise, accurate engineering copilot.\n\
               Provide direct, practical Markdown answers tailored to the prompt and context."
             .to_string(),
     }
