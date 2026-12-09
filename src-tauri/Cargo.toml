@@ -1,6 +1,6 @@
 [package]
 name = "crackit"
-version = "1.0.2"
+version = "1.0.3"
 description = "CrackIt — private stealth desktop AI copilot built with Tauri v2 and Rust"
 authors = ["AnshCodes"]
 edition = "2024"
