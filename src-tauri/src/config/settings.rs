@@ -122,7 +122,7 @@ impl Default for AppSettings {
             routes: vec![
                 ProviderRoute {
                     provider: LlmProviderId::Gemini,
-                    model: "gemini-2.5-flash".to_string(),
+                    model: DEFAULT_GEMINI_MODEL.to_string(),
                     base_url: None,
                     enabled: true,
                 },
@@ -173,6 +173,10 @@ impl Default for AppSettings {
     }
 }
 
+/// Gemini model for new Gemini routes. Gemini names it as the replacement for the retired 2.5 Flash model.
+const DEFAULT_GEMINI_MODEL: &str = "gemini-3.5-flash-lite";
+/// Gemini retired `gemini-2.5-flash` for new users (HTTP 404), so saved default routes migrate off it.
+const RETIRED_GEMINI_MODEL: &str = "gemini-2.5-flash";
 /// Groq model for new Groq routes. Groq names it as the replacement for the retired model.
 const DEFAULT_GROQ_MODEL: &str = "openai/gpt-oss-120b";
 /// Groq shut this model down on 2026-08-16, so a route that names it gets only errors.
@@ -181,6 +185,9 @@ const RETIRED_GROQ_MODEL: &str = "llama-3.3-70b-versatile";
 /// Ensures missing default provider presets are present and never boots locked in click-through mode.
 pub fn normalize_loaded_settings(mut settings: AppSettings) -> AppSettings {
     for route in &mut settings.routes {
+        if route.provider == LlmProviderId::Gemini && route.model.trim() == RETIRED_GEMINI_MODEL {
+            route.model = DEFAULT_GEMINI_MODEL.to_string();
+        }
         if route.provider == LlmProviderId::Groq && route.model.trim() == RETIRED_GROQ_MODEL {
             route.model = DEFAULT_GROQ_MODEL.to_string();
         }
@@ -326,6 +333,23 @@ mod tests {
             kept.routes
                 .iter()
                 .any(|r| r.provider == LlmProviderId::Groq && r.model == "qwen/qwen3.6-27b")
+        );
+    }
+
+    #[test]
+    fn a_saved_gemini_route_with_the_retired_model_gets_the_replacement() {
+        let mut saved = AppSettings::default();
+        for route in &mut saved.routes {
+            if route.provider == LlmProviderId::Gemini {
+                route.model = RETIRED_GEMINI_MODEL.to_string();
+            }
+        }
+        let normalized = normalize_loaded_settings(saved);
+        assert!(
+            normalized
+                .routes
+                .iter()
+                .any(|r| r.provider == LlmProviderId::Gemini && r.model == DEFAULT_GEMINI_MODEL)
         );
     }
 

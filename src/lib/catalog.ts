@@ -85,7 +85,7 @@ export const PROVIDER_PRESETS: readonly ProviderPresetMeta[] = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     requiresKey: true,
     hint: 'Fast multimodal default via Google AI Studio key.',
   },

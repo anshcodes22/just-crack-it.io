@@ -55,7 +55,7 @@ export const defaultSettings: AppSettings = {
   },
   windowGapPx: 14,
   routes: [
-    { provider: 'gemini', model: 'gemini-2.5-flash', enabled: true },
+    { provider: 'gemini', model: 'gemini-3.5-flash-lite', enabled: true },
     { provider: 'groq', model: 'openai/gpt-oss-120b', enabled: false },
     { provider: 'openrouter', model: 'openrouter/auto', enabled: false },
     { provider: 'openai', model: 'gpt-4.1-mini', enabled: false },

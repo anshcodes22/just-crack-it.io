@@ -103,6 +103,22 @@ pub fn extract_anthropic_sse_delta(event_type: &str, raw_json: &str) -> Option<S
     }
 }
 
+/// Extracts a concise error message from a JSON or plain-text HTTP error body.
+fn extract_error_detail(body: &str) -> String {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|parsed| {
+            parsed
+                .pointer("/error/message")
+                .or_else(|| parsed.get("message"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(400).collect())
+        })
+        .unwrap_or_else(|| body.trim().chars().take(400).collect())
+}
+
 pub async fn stream_provider_response<F>(
     client: &reqwest::Client,
     provider: LlmProviderId,
@@ -244,9 +260,11 @@ where
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
-        let snippet: String = body.chars().take(180).collect();
+        let snippet = extract_error_detail(&body);
         let reason = if status.as_u16() == 401 || status.as_u16() == 403 {
             "Invalid or rejected API key — check your key in Settings -> AI Models"
+        } else if status.as_u16() == 404 {
+            "Model not found or unsupported — check Model ID in Settings -> AI Models"
         } else if status.as_u16() == 429 {
             "Rate limit or quota reached — wait briefly or switch model/provider"
         } else {
@@ -379,6 +397,24 @@ mod tests {
         assert_eq!(
             extract_anthropic_sse_delta("content_block_delta", claude).as_deref(),
             Some("World")
+        );
+    }
+
+    #[test]
+    fn extracts_error_message_without_mid_json_truncation() {
+        let gemini_err = r#"{
+            "error": {
+                "code": 404,
+                "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite."
+            }
+        }"#;
+        let detail = extract_error_detail(gemini_err);
+        assert!(detail.contains("models/gemini-3.5-flash-lite"));
+        assert!(!detail.contains("\"code\""));
+
+        assert_eq!(
+            extract_error_detail("  plain error text  "),
+            "plain error text"
         );
     }
 }
