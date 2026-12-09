@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CrackIt",
+  "productName": "TerminalHost",
   "version": "2.0.2",
   "identifier": "dev.crackit.app",
   "build": {
@@ -25,7 +25,7 @@
         "skipTaskbar": true,
         "shadow": false,
         "focus": false,
-        "visible": true
+        "visible": false
       },
       {
         "label": "answer",
@@ -79,13 +79,31 @@
       },
       {
         "label": "onboarding",
-        "title": "CrackIt Setup",
+        "title": "Workspace Setup",
         "url": "index.html#onboarding",
         "width": 780,
         "height": 610,
         "minWidth": 560,
         "minHeight": 500,
         "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": true,
+        "center": true,
+        "visible": false
+      },
+      {
+        "label": "updater",
+        "title": "Software Update",
+        "url": "index.html#updater",
+        "width": 480,
+        "height": 360,
+        "minWidth": 400,
+        "minHeight": 300,
+        "resizable": false,
         "decorations": false,
         "transparent": true,
         "alwaysOnTop": true,

@@ -93,6 +93,7 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
         ("click_through", "Alt+A"),
         ("mic_toggle", "Alt+R"),
         ("chat_focus", "CommandOrControl+Shift+C"),
+        ("chat_input", "CommandOrControl+Shift+T"),
         ("chat_prev", "CommandOrControl+Shift+Comma"),
         ("chat_next", "CommandOrControl+Shift+Period"),
         ("settings", "CommandOrControl+Comma"),
@@ -332,6 +333,7 @@ mod tests {
     fn custom_shortcuts_persist_and_missing_entries_backfill() {
         let mut partial = AppSettings::default();
         partial.shortcuts.remove("snap");
+        partial.shortcuts.remove("chat_input");
         partial
             .shortcuts
             .insert("mic_toggle".to_string(), "Alt+M".to_string());
@@ -342,6 +344,10 @@ mod tests {
         assert_eq!(
             normalized.shortcuts.get("snap").map(String::as_str),
             Some("CommandOrControl+Shift+S")
+        );
+        assert_eq!(
+            normalized.shortcuts.get("chat_input").map(String::as_str),
+            Some("CommandOrControl+Shift+T")
         );
         assert_eq!(
             normalized.shortcuts.get("mic_toggle").map(String::as_str),

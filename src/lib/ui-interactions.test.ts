@@ -6,6 +6,7 @@ import AnswerDeck from '../windows/AnswerDeck.svelte';
 import CommandPill from '../windows/CommandPill.svelte';
 import Onboarding from '../windows/Onboarding.svelte';
 import SettingsDrawer from '../windows/SettingsDrawer.svelte';
+import UpdatePrompt from '../windows/UpdatePrompt.svelte';
 
 describe('DropdownMenu & CommandPill interactive flow', () => {
   it('can reopen dropdowns and pick options after auto-collapse signal', () => {
@@ -1031,6 +1032,126 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     expect(onStopAutoType).toHaveBeenCalledTimes(1);
 
     unmount(activeTapDeck);
+    target.remove();
+  });
+
+  it('toggles Private Mode from CommandPill and focuses chat input on focusFollowupTick', () => {
+    const pillTarget = document.createElement('div');
+    document.body.appendChild(pillTarget);
+    const onTogglePrivateMode = vi.fn();
+
+    const pill = mount(CommandPill, {
+      target: pillTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        stealth: {
+          captureExcluded: true,
+          nonActivating: true,
+          layeredStripped: true,
+          summary: 'ok',
+        },
+        listening: false,
+        answerOpen: false,
+        onSnap: vi.fn(),
+        onSnip: vi.fn(),
+        onToggleMic: vi.fn(),
+        onCycleAudioMode: vi.fn(),
+        onSelectSkill: vi.fn(),
+        onSelectLanguage: vi.fn(),
+        onToggleAnswer: vi.fn(),
+        onTogglePrivateMode,
+        onToggleClickThrough: vi.fn(),
+        onOpenSettings: vi.fn(),
+        onHideAll: vi.fn(),
+        onPopoverStateChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const privateBtn = Array.from(pillTarget.querySelectorAll('button')).find((b) =>
+      b.title.includes('Private Mode')
+    ) as HTMLButtonElement;
+    expect(privateBtn).not.toBeNull();
+    privateBtn.click();
+    expect(onTogglePrivateMode).toHaveBeenCalledTimes(1);
+
+    unmount(pill);
+    pillTarget.remove();
+
+    const deckTarget = document.createElement('div');
+    document.body.appendChild(deckTarget);
+    const deck = mount(AnswerDeck, {
+      target: deckTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        entries: [],
+        activeIndex: 0,
+        liveTranscript: null,
+        focusFollowupTick: 1,
+        onChangeIndex: vi.fn(),
+        onSubmitFollowUp: vi.fn(),
+        onSolveTranscript: vi.fn(),
+        onCopyText: vi.fn(),
+        onAutoTypeText: vi.fn(),
+        onClearHistory: vi.fn(),
+        onClose: vi.fn(),
+        onInputFocusChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const input = deckTarget.querySelector('input[type="text"]') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+
+    unmount(deck);
+    deckTarget.remove();
+  });
+
+  it('renders UpdatePrompt on launch when an update is available and triggers Update Now / Later', () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const onUpdateNow = vi.fn();
+    const onLater = vi.fn();
+
+    const instance = mount(UpdatePrompt, {
+      target,
+      props: {
+        update: {
+          currentVersion: '2.0.2',
+          latestVersion: '2.0.3',
+          updateAvailable: true,
+          releaseName: 'CrackIt v2.0.3',
+          releaseNotes: 'Added stealth improvements and Ctrl+Shift+T.',
+          releaseUrl: 'https://github.com/anshcodes22/just-crack-it.io/releases/tag/v2.0.3',
+          assetName: 'CrackIt-amd64.deb',
+          assetSizeBytes: 15_728_640,
+          downloadUrl: 'https://github.com/anshcodes22/just-crack-it.io/releases/download/v2.0.3/CrackIt-amd64.deb',
+          sha256: null,
+        },
+        onUpdateNow,
+        onLater,
+      },
+    });
+    flushSync();
+
+    expect(target.textContent).toContain('Update Available');
+    expect(target.textContent).toContain('v2.0.2');
+    expect(target.textContent).toContain('v2.0.3');
+    expect(target.textContent).toContain('Added stealth improvements');
+
+    const updateBtn = Array.from(target.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Update Now')
+    ) as HTMLButtonElement;
+    const laterBtn = Array.from(target.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Later')
+    ) as HTMLButtonElement;
+
+    updateBtn.click();
+    laterBtn.click();
+    expect(onUpdateNow).toHaveBeenCalledTimes(1);
+    expect(onLater).toHaveBeenCalledTimes(1);
+
+    unmount(instance);
     target.remove();
   });
 });

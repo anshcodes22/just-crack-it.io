@@ -17,7 +17,14 @@ use crate::platform::windows::stealth::{
     set_window_rect_no_activate, show_window_focused_synced, show_window_no_activate,
 };
 
-pub const ALL_OVERLAY_LABELS: [&str; 5] = ["pill", "answer", "snipper", "settings", "onboarding"];
+pub const ALL_OVERLAY_LABELS: [&str; 6] = [
+    "pill",
+    "answer",
+    "snipper",
+    "settings",
+    "onboarding",
+    "updater",
+];
 pub const PILL_WIDTH_LOGICAL: i32 = 700;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
 pub const PILL_HEIGHT_BANNER: i32 = 88;
@@ -35,6 +42,7 @@ pub struct HudVisibilitySnapshot {
     pub settings_open: bool,
     pub snipper_open: bool,
     pub onboarding_open: bool,
+    pub updater_open: bool,
     pub focus_unlocked: bool,
 }
 
@@ -45,6 +53,7 @@ struct CoordinatorState {
     settings_open: bool,
     snipper_open: bool,
     onboarding_open: bool,
+    updater_open: bool,
     focus_unlocked: bool,
     settings_centered: bool,
     pill_origin: Option<(i32, i32)>,
@@ -60,6 +69,7 @@ impl Default for CoordinatorState {
             settings_open: false,
             snipper_open: false,
             onboarding_open: false,
+            updater_open: false,
             focus_unlocked: false,
             settings_centered: false,
             pill_origin: None,
@@ -102,6 +112,7 @@ impl WindowCoordinator {
                 settings_open: false,
                 snipper_open: false,
                 onboarding_open: false,
+                updater_open: false,
                 focus_unlocked: false,
             },
             |guard| HudVisibilitySnapshot {
@@ -110,6 +121,7 @@ impl WindowCoordinator {
                 settings_open: guard.settings_open,
                 snipper_open: guard.snipper_open,
                 onboarding_open: guard.onboarding_open,
+                updater_open: guard.updater_open,
                 focus_unlocked: guard.focus_unlocked,
             },
         )
@@ -148,7 +160,8 @@ impl WindowCoordinator {
             if let Some(win) = app.get_webview_window(label) {
                 #[cfg(not(target_os = "windows"))]
                 let _ = win.set_focusable(true);
-                let allow_focus = label == "settings" || label == "onboarding";
+                let allow_focus =
+                    label == "settings" || label == "onboarding" || label == "updater";
                 let per_win = per_window_stealth_config(label, &settings.stealth);
                 let st = apply_window_stealth_state(&win, &per_win, allow_focus)?;
                 if label == "pill" {
@@ -204,6 +217,7 @@ impl WindowCoordinator {
             if let Some(win) = app.get_webview_window(label) {
                 let window_focus_allowed = label == "settings"
                     || label == "onboarding"
+                    || label == "updater"
                     || (label == "snipper" && snap.snipper_open)
                     || (snap.focus_unlocked && label == "answer");
                 let per_win = per_window_stealth_config(label, config);
@@ -224,7 +238,7 @@ impl WindowCoordinator {
         stealth: &StealthConfig,
         gap_px: u32,
     ) -> Result<HudVisibilitySnapshot, String> {
-        let (next_visible, has_origin, answer_open, settings_open, onboarding_open) = {
+        let (next_visible, has_origin, answer_open, settings_open, onboarding_open, updater_open) = {
             let mut guard = self
                 .state
                 .lock()
@@ -235,7 +249,8 @@ impl WindowCoordinator {
                 guard.snipper_open = false;
                 guard.focus_unlocked = false;
             } else {
-                guard.focus_unlocked = guard.settings_open || guard.onboarding_open;
+                guard.focus_unlocked =
+                    guard.settings_open || guard.onboarding_open || guard.updater_open;
             }
             (
                 next,
@@ -243,6 +258,7 @@ impl WindowCoordinator {
                 guard.answer_open,
                 guard.settings_open,
                 guard.onboarding_open,
+                guard.updater_open,
             )
         };
 
@@ -278,6 +294,10 @@ impl WindowCoordinator {
             if onboarding_open && let Some(onboarding) = app.get_webview_window("onboarding") {
                 set_focus_unlock_flag(true);
                 show_focused_window(&onboarding, stealth)?;
+            }
+            if updater_open && let Some(updater_win) = app.get_webview_window("updater") {
+                set_focus_unlock_flag(true);
+                show_focused_window(&updater_win, stealth)?;
             }
         }
 
@@ -320,6 +340,7 @@ impl WindowCoordinator {
             guard.settings_open = false;
             guard.snipper_open = false;
             guard.onboarding_open = false;
+            guard.updater_open = false;
             guard.focus_unlocked = false;
             guard.pill_popover_open = false;
             guard.pill_banner_open = false;
@@ -413,6 +434,25 @@ impl WindowCoordinator {
             .get_webview_window("answer")
             .ok_or_else(|| "answer window unavailable".to_string())?;
 
+        let was_popover_open = self
+            .state
+            .lock()
+            .map(|mut g| {
+                let prev = g.pill_popover_open;
+                g.pill_popover_open = false;
+                prev
+            })
+            .unwrap_or(false);
+        if was_popover_open {
+            let _ = app.emit_to("pill", "hud:collapse-popovers", ());
+            let _ = self.sync_pill_height(&pill);
+        }
+
+        if !self.is_window_actually_visible(app, "pill") {
+            let _ = self.sync_pill_height(&pill);
+            show_no_activate(&pill, true)?;
+        }
+
         let scale = pill.scale_factor().unwrap_or(1.0);
         let answer_scale = answer.scale_factor().unwrap_or(scale);
         let stored_origin = self.state.lock().ok().and_then(|g| g.pill_origin);
@@ -460,11 +500,16 @@ impl WindowCoordinator {
             _ => (default_w, default_h),
         };
 
-        let monitor_bounds = pill.current_monitor().ok().flatten().map(|mon| {
-            let pos = mon.position();
-            let size = mon.size();
-            (pos.x, pos.y, size.width as i32, size.height as i32)
-        });
+        let monitor_bounds = pill
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| pill.primary_monitor().ok().flatten())
+            .map(|mon| {
+                let pos = mon.position();
+                let size = mon.size();
+                (pos.x, pos.y, size.width as i32, size.height as i32)
+            });
         let placement = compute_answer_below_pill_rect(
             pill_pos.x,
             pill_pos.y,
@@ -492,11 +537,34 @@ impl WindowCoordinator {
         set_focusable_flag(&answer, focus_allowed);
         set_rect_no_activate(&answer, placement.x, placement.y, placement.w, placement.h)?;
         show_no_activate(&answer, true)?;
+        // Re-assert position/size after mapping so cross-monitor DPI or Linux WM placement never overrides below-toolbar anchoring.
+        let _ = set_rect_no_activate(&answer, placement.x, placement.y, placement.w, placement.h);
         #[cfg(not(target_os = "windows"))]
         {
-            // GNOME/Mutter may ignore position changes made while a window is hidden.
-            let _ =
-                set_rect_no_activate(&answer, placement.x, placement.y, placement.w, placement.h);
+            let app_clone = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+                if let Some(answer_win) = app_clone.get_webview_window("answer")
+                    && answer_win.is_visible().unwrap_or(false)
+                {
+                    let needs_realign = answer_win
+                        .outer_position()
+                        .map(|p| p.x != placement.x || p.y != placement.y)
+                        .unwrap_or(true);
+                    if needs_realign {
+                        let answer_for_main = answer_win.clone();
+                        let _ = answer_win.run_on_main_thread(move || {
+                            let _ = set_rect_no_activate(
+                                &answer_for_main,
+                                placement.x,
+                                placement.y,
+                                placement.w,
+                                placement.h,
+                            );
+                        });
+                    }
+                }
+            });
         }
 
         if let Ok(mut guard) = self.state.lock() {
@@ -515,8 +583,10 @@ impl WindowCoordinator {
         }
         if let Ok(mut guard) = self.state.lock() {
             guard.answer_open = false;
-            guard.focus_unlocked =
-                guard.settings_open || guard.onboarding_open || guard.snipper_open;
+            guard.focus_unlocked = guard.settings_open
+                || guard.onboarding_open
+                || guard.snipper_open
+                || guard.updater_open;
             set_focus_unlock_flag(guard.focus_unlocked);
         }
         self.emit_visibility(app);
@@ -588,7 +658,7 @@ impl WindowCoordinator {
             .get_webview_window(label)
             .ok_or_else(|| format!("window `{label}` not found"))?;
         if visible {
-            if label == "onboarding" {
+            if label == "onboarding" || label == "updater" {
                 let _ = win.center();
             } else if label == "settings" {
                 let should_center = self
@@ -623,6 +693,7 @@ impl WindowCoordinator {
                 "settings" => guard.settings_open = visible,
                 "snipper" => guard.snipper_open = visible,
                 "onboarding" => guard.onboarding_open = visible,
+                "updater" => guard.updater_open = visible,
                 _ => {}
             }
             if visible {
@@ -631,6 +702,7 @@ impl WindowCoordinator {
             guard.focus_unlocked = guard.settings_open
                 || guard.onboarding_open
                 || guard.snipper_open
+                || guard.updater_open
                 || (visible && focus);
             set_focus_unlock_flag(guard.focus_unlocked);
         }
@@ -658,7 +730,10 @@ impl WindowCoordinator {
             #[cfg(target_os = "windows")]
             let _ = focus_window_synced(&win);
             #[cfg(not(target_os = "windows"))]
-            let _ = win.set_focus();
+            {
+                let _ = win.set_focusable(true);
+                let _ = win.set_focus();
+            }
         }
         Ok(status)
     }

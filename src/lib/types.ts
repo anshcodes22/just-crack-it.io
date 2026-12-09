@@ -1,4 +1,4 @@
-export type HudWindowLabel = 'pill' | 'answer' | 'snipper' | 'settings' | 'onboarding';
+export type HudWindowLabel = 'pill' | 'answer' | 'snipper' | 'settings' | 'onboarding' | 'updater';
 
 export type AudioSourceMode = 'mic' | 'loopback' | 'dual';
 
@@ -37,6 +37,7 @@ export interface HudVisibilitySnapshot {
   settingsOpen: boolean;
   snipperOpen: boolean;
   onboardingOpen: boolean;
+  updaterOpen?: boolean;
   focusUnlocked: boolean;
 }
 
@@ -196,4 +197,26 @@ export interface AppSettings {
   typerTapEnabled: boolean;
   shortcuts?: Record<string, string>;
   onboardingCompleted: boolean;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseName: string;
+  releaseNotes: string;
+  releaseUrl: string;
+  publishedAt?: string | null;
+  assetName?: string | null;
+  assetSizeBytes?: number | null;
+  downloadUrl?: string | null;
+  sha256?: string | null;
+}
+
+export interface UpdateDownloadProgress {
+  downloadedBytes: number;
+  totalBytes?: number | null;
+  percent: number;
+  stage: 'downloading' | 'verifying' | 'installing';
+  message: string;
 }

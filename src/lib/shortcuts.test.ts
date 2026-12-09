@@ -59,6 +59,21 @@ describe('custom shortcuts helpers', () => {
       )
     ).toBe(false);
 
+    expect(
+      matchesAccelerator(
+        { key: 'T', code: 'KeyT', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        DEFAULT_SHORTCUTS.chat_input
+      )
+    ).toBe(true);
+    expect(
+      matchesAccelerator(
+        { key: 'c', code: 'KeyC', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        DEFAULT_SHORTCUTS.chat_focus
+      )
+    ).toBe(true);
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_input)).toBe('Ctrl+Shift+T');
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_focus)).toBe('Ctrl+Shift+C');
+
     expect(resolveShortcut({ snap: 'Alt+S' }, 'snap')).toBe('Alt+S');
     expect(resolveShortcut({}, 'snap')).toBe(DEFAULT_SHORTCUTS.snap);
   });

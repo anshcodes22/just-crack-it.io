@@ -11,6 +11,7 @@
 
   ; Remove legacy install directories if present
   RMDir /r "$LOCALAPPDATA\Programs\CrackIt"
+  RMDir /r "$LOCALAPPDATA\Programs\TerminalHost"
   RMDir /r "$LOCALAPPDATA\TerminalHost"
 
   ; Verify system UI fonts exist cleanly on Windows (bundled webfont fallback covers minimal systems)

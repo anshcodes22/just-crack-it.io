@@ -5,6 +5,7 @@ export type ShortcutActionId =
   | 'click_through'
   | 'mic_toggle'
   | 'chat_focus'
+  | 'chat_input'
   | 'chat_prev'
   | 'chat_next'
   | 'settings'
@@ -22,7 +23,8 @@ export const SHORTCUT_ACTIONS: readonly ShortcutActionMeta[] = [
   { id: 'visibility', action: 'Hide / show CrackIt', defaultAccelerator: 'CommandOrControl+Shift+V' },
   { id: 'click_through', action: 'Click through overlay toggle', defaultAccelerator: 'Alt+A' },
   { id: 'mic_toggle', action: 'Start / stop voice listening', defaultAccelerator: 'Alt+R' },
-  { id: 'chat_focus', action: 'Open Answer & Chat box', defaultAccelerator: 'CommandOrControl+Shift+C' },
+  { id: 'chat_focus', action: 'Open / close Chat box', defaultAccelerator: 'CommandOrControl+Shift+C' },
+  { id: 'chat_input', action: 'Select chat text box', defaultAccelerator: 'CommandOrControl+Shift+T' },
   { id: 'chat_prev', action: 'Previous chat tab', defaultAccelerator: 'CommandOrControl+Shift+Comma' },
   { id: 'chat_next', action: 'Next chat tab', defaultAccelerator: 'CommandOrControl+Shift+Period' },
   { id: 'settings', action: 'Open / close Settings', defaultAccelerator: 'CommandOrControl+Comma' },
@@ -36,6 +38,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutActionId, string> = {
   click_through: 'Alt+A',
   mic_toggle: 'Alt+R',
   chat_focus: 'CommandOrControl+Shift+C',
+  chat_input: 'CommandOrControl+Shift+T',
   chat_prev: 'CommandOrControl+Shift+Comma',
   chat_next: 'CommandOrControl+Shift+Period',
   settings: 'CommandOrControl+Comma',

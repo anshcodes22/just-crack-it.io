@@ -197,10 +197,23 @@
     }
   });
 
+  function focusAndSelectFollowUp() {
+    const input = followUpInput;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }
+
   $effect(() => {
     if (focusFollowupTick > lastFocusTick) {
       lastFocusTick = focusFollowupTick;
-      followUpInput?.focus();
+      focusAndSelectFollowUp();
+      requestAnimationFrame(() => focusAndSelectFollowUp());
+      setTimeout(() => {
+        if (followUpInput && document.activeElement !== followUpInput) {
+          focusAndSelectFollowUp();
+        }
+      }, 60);
     }
   });
 

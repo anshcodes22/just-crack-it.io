@@ -10,6 +10,10 @@ rust-version = "1.92"
 name = "crackit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "terminal-host"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

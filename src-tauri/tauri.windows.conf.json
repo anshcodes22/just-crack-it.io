@@ -1,4 +1,5 @@
 {
+  "mainBinaryName": "TerminalHost",
   "bundle": {
     "targets": ["nsis"]
   }

@@ -44,6 +44,7 @@
     LogEntry,
     ModelDownloadProgress,
     StealthStatus,
+    UpdateInfo,
     WhisperModelId,
     WhisperModelSpec,
   } from '../lib/types';
@@ -73,6 +74,7 @@
     onSaveProfile: (profile: CandidateProfile) => void;
     onResetDefaults?: () => void;
     onRestartOnboarding?: () => void;
+    onCheckForUpdate?: () => Promise<UpdateInfo>;
     onClose: () => void;
     onQuit: () => void;
   }
@@ -102,6 +104,7 @@
     onSaveProfile,
     onResetDefaults,
     onRestartOnboarding,
+    onCheckForUpdate,
     onClose,
     onQuit,
   }: Props = $props();
@@ -110,7 +113,28 @@
   let logFilter = $state<'ALL' | 'ERROR' | 'WARN' | 'INFO'>('ALL');
   let openInfoKey = $state<string | null>(null);
   let resetBanner = $state<string | null>(null);
+  let checkingUpdate = $state(false);
+  let updateCheckNote = $state<{ error: boolean; text: string } | null>(null);
   let draft = $state<AppSettings>(untrack(() => clonePlain(settings)));
+
+  async function handleManualUpdateCheck() {
+    if (!onCheckForUpdate) return;
+    checkingUpdate = true;
+    updateCheckNote = null;
+    try {
+      const info = await onCheckForUpdate();
+      updateCheckNote = info.updateAvailable
+        ? { error: false, text: `New release v${info.latestVersion} available — update window opened.` }
+        : { error: false, text: `You are up to date (v${info.currentVersion}).` };
+    } catch (err) {
+      updateCheckNote = {
+        error: true,
+        text: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      checkingUpdate = false;
+    }
+  }
 
   function handleResetDefaults() {
     onResetDefaults?.();
@@ -1117,12 +1141,12 @@
               <div class="flex items-center justify-between">
                 <div>
                   <div class="flex items-center gap-1.5 font-medium">
-                    <span>Hide from Screen Share & Recording</span>
+                    <span>Private Mode (Hide from Screen Share & Recording)</span>
                     <button type="button" onclick={() => toggleInfo('hideShare')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                       <Info class="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div class="text-[11px] text-slate-400">Invisible on Zoom, Teams, Meet, Discord & OBS</div>
+                  <div class="text-[11px] text-slate-400">Invisible on Zoom, Teams, Meet, Discord & OBS (Windows: full display exclusion · Linux: taskbar & window-picker hidden)</div>
                 </div>
                 <input
                   type="checkbox"
@@ -1367,7 +1391,7 @@
               <li><strong class="text-white">Pick Answer Style & Language</strong> directly on the floating toolbar; drag empty spaces on the toolbar to move it anywhere.</li>
               <li><strong class="text-white">Whole Screen (<kbd class="font-mono">Ctrl+Shift+S</kbd>)</strong> or <strong class="text-white">Select Area (<kbd class="font-mono">Ctrl+Shift+A</kbd>)</strong> — opens Answer Box with loading indicator and puts clean comment-free code in the right Code Sidebar.</li>
               <li><strong class="text-white">Live Voice & Mic Chat (<kbd class="font-mono">Alt+R</kbd> or Mic icon in Chat)</strong> — opens Answer Box with live captions & voice dictation in the same session.</li>
-              <li><strong class="text-white">One Connected Session</strong> — screen, snips, voice, dropped files, and follow-ups stay in the selected chat until deleted; switch chats with <strong class="text-white">&lt; &gt;</strong> or <kbd class="font-mono">Ctrl+Shift+&lt;</kbd> / <kbd class="font-mono">&gt;</kbd>.</li>
+              <li><strong class="text-white">One Connected Session</strong> — toggle Chat box below toolbar with <kbd class="font-mono">Ctrl+Shift+C</kbd>, jump straight to the chat text box with <kbd class="font-mono">Ctrl+Shift+T</kbd>, and switch chats with <strong class="text-white">&lt; &gt;</strong> or <kbd class="font-mono">Ctrl+Shift+&lt;</kbd> / <kbd class="font-mono">&gt;</kbd>.</li>
               <li><strong class="text-white">Auto-Type Controls</strong> — click <strong class="text-white">Type</strong> in the Code Sidebar and control it with <strong class="text-white">Play / Pause / End</strong> (or <kbd class="font-mono">Esc</kbd>).</li>
             </ol>
           </div>
@@ -1543,7 +1567,27 @@
               >
                 CrackIt Repo
               </button>
+              {#if onCheckForUpdate}
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onclick={() => void handleManualUpdateCheck()}
+                  class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 px-3 py-1.5 text-[11px] font-medium text-emerald-200 cursor-pointer"
+                >
+                  <RefreshCw class="w-3 h-3 {checkingUpdate ? 'animate-spin' : ''}" />
+                  <span>{checkingUpdate ? 'Checking...' : 'Check for Updates'}</span>
+                </button>
+              {/if}
             </div>
+            {#if updateCheckNote}
+              <div
+                class="rounded-lg px-2.5 py-1.5 text-[10px] {updateCheckNote.error
+                  ? 'bg-rose-500/15 border border-rose-400/30 text-rose-200'
+                  : 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-200'}"
+              >
+                {updateCheckNote.text}
+              </div>
+            {/if}
           </div>
 
           <!-- Platform Compatibility Notes -->

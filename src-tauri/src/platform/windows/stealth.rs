@@ -16,8 +16,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
     SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETCURSOR, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    WDA_MONITOR, WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SETCURSOR, WS_EX_APPWINDOW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 const SUBCLASS_ID: usize = 0x0C10_E11A;
@@ -26,6 +26,7 @@ const MAX_DRAG_TICKS: u32 = 5_000;
 
 static NON_ACTIVATING_LOCK: AtomicBool = AtomicBool::new(true);
 static CURSOR_LOCK: AtomicBool = AtomicBool::new(true);
+static EXCLUDE_FROM_CAPTURE: AtomicBool = AtomicBool::new(true);
 static FOCUS_UNLOCKED: AtomicBool = AtomicBool::new(false);
 static DRAG_GENERATION: AtomicU64 = AtomicU64::new(0);
 static SUBCLASSED_HWNDS: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
@@ -320,9 +321,22 @@ fn ensure_subclass_installed(hwnd: HWND) {
     }
 }
 
+fn apply_display_affinity(hwnd: HWND, exclude: bool) -> bool {
+    if !exclude {
+        return unsafe { SetWindowDisplayAffinity(hwnd, WDA_NONE).is_ok() };
+    }
+    if unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_ok() } {
+        return true;
+    }
+    // Fallback for Windows 10 builds prior to 2004 where WDA_EXCLUDEFROMCAPTURE is unsupported.
+    unsafe { SetWindowDisplayAffinity(hwnd, WDA_MONITOR).is_ok() }
+}
+
 pub fn show_window_no_activate(window: &WebviewWindow, topmost: bool) -> Result<(), String> {
     run_on_owning_thread(window, move |win| {
         let hwnd = to_win32_hwnd(win)?;
+        let exclude = EXCLUDE_FROM_CAPTURE.load(Ordering::Acquire);
+        let _ = apply_display_affinity(hwnd, exclude);
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let z_insert = if topmost { Some(HWND_TOPMOST) } else { None };
@@ -334,6 +348,7 @@ pub fn show_window_no_activate(window: &WebviewWindow, topmost: bool) -> Result<
             SetWindowPos(hwnd, z_insert, 0, 0, 0, 0, flags)
                 .map_err(|e| format!("SetWindowPos show failed: {e}"))?;
         }
+        let _ = apply_display_affinity(hwnd, exclude);
         Ok(())
     })
 }
@@ -357,14 +372,10 @@ pub fn show_window_focused_synced(
     run_on_owning_thread(window, move |win| {
         let _ = win.set_focusable(true);
         let hwnd = to_win32_hwnd(win)?;
+        EXCLUDE_FROM_CAPTURE.store(cfg.exclude_from_capture, Ordering::Release);
         unsafe {
             // Apply display affinity & clear WS_EX_NOACTIVATE *before* showing so no initial frame leaks.
-            let affinity = if cfg.exclude_from_capture {
-                WDA_EXCLUDEFROMCAPTURE
-            } else {
-                WDA_NONE
-            };
-            let _ = SetWindowDisplayAffinity(hwnd, affinity);
+            let _ = apply_display_affinity(hwnd, cfg.exclude_from_capture);
             let current_ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let mut local_cfg = cfg.clone();
             local_cfg.click_through = false;
@@ -383,6 +394,7 @@ pub fn show_window_focused_synced(
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
             );
+            let _ = apply_display_affinity(hwnd, cfg.exclude_from_capture);
             let _ = SetForegroundWindow(hwnd);
         }
         let _ = win.set_focus();
@@ -470,14 +482,10 @@ impl WindowsStealth {
 
             NON_ACTIVATING_LOCK.store(cfg.non_activating, Ordering::Release);
             CURSOR_LOCK.store(cfg.lock_cursor, Ordering::Release);
+            EXCLUDE_FROM_CAPTURE.store(cfg.exclude_from_capture, Ordering::Release);
             ensure_subclass_installed(hwnd);
 
-            let affinity = if cfg.exclude_from_capture {
-                WDA_EXCLUDEFROMCAPTURE
-            } else {
-                WDA_NONE
-            };
-            let affinity_ok = unsafe { SetWindowDisplayAffinity(hwnd, affinity).is_ok() };
+            let mut affinity_ok = apply_display_affinity(hwnd, cfg.exclude_from_capture);
 
             let current_ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
             let next_ex = compute_ex_style_bits(current_ex, &cfg, allow_focus);
@@ -497,6 +505,7 @@ impl WindowsStealth {
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     );
                 }
+                affinity_ok = apply_display_affinity(hwnd, cfg.exclude_from_capture);
             }
 
             let summary = if affinity_ok && cfg.exclude_from_capture {

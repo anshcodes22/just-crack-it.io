@@ -5,6 +5,7 @@ pub mod pipeline;
 pub mod platform;
 pub mod skills;
 pub mod stt;
+pub mod updater;
 pub mod window_coordinator;
 
 use ai::providers::verify_provider_api_key;
@@ -31,6 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tracing::{error, info, warn};
 use tracing_subscriber::prelude::*;
+use updater::{UpdateDownloadProgress, UpdateInfo};
 use window_coordinator::{HudVisibilitySnapshot, WindowCoordinator, stealth_hw_changed};
 
 #[cfg(target_os = "linux")]
@@ -43,10 +45,12 @@ pub struct AppState {
     pub profile: Mutex<CandidateProfile>,
     pub chats: Mutex<ChatStore>,
     pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
+    pub available_update: Mutex<Option<UpdateInfo>>,
     pub coordinator: WindowCoordinator,
     pub pipeline: Arc<PipelineRuntime>,
     pub download_control: DownloadControl,
     pub active_download: AtomicBool,
+    pub active_update_install: AtomicBool,
     pub panic_generation: AtomicU64,
     #[cfg(target_os = "windows")]
     pub typer: WindowsKeyTyper,
@@ -108,7 +112,14 @@ fn build_bootstrap_payload(state: &AppState) -> AppBootstrapPayload {
     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
     let mut stealth = platform::current_stealth_status();
     stealth.non_activating = settings.stealth.non_activating;
-    stealth.capture_excluded = settings.stealth.exclude_from_capture;
+    #[cfg(target_os = "windows")]
+    {
+        stealth.capture_excluded = settings.stealth.exclude_from_capture;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        stealth.capture_excluded = false;
+    }
     stealth.layered_stripped = settings.stealth.opaque_mode || !settings.stealth.click_through;
     let (chats, active_chat_id) = state
         .chats
@@ -203,6 +214,155 @@ async fn get_github_repo_stats(state: State<'_, AppState>) -> Result<GitHubRepoS
     Ok(stats)
 }
 
+fn present_update_prompt(app: &AppHandle, state: &AppState, info: &UpdateInfo) {
+    if let Ok(mut guard) = state.available_update.lock() {
+        *guard = Some(info.clone());
+    }
+    let stealth = state
+        .settings
+        .lock()
+        .map(|s| s.stealth.clone())
+        .unwrap_or_default();
+    let _ = state
+        .coordinator
+        .set_window_visible(app, "updater", true, true, &stealth);
+    let _ = app.emit("hud:update-available", info);
+}
+
+#[tauri::command]
+async fn check_for_app_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    open_if_available: Option<bool>,
+) -> Result<UpdateInfo, String> {
+    let info = updater::check_latest_release(
+        &state.pipeline.http_client,
+        std::time::Duration::from_secs(8),
+    )
+    .await?;
+    if info.update_available {
+        if let Ok(mut guard) = state.available_update.lock() {
+            *guard = Some(info.clone());
+        }
+        if open_if_available.unwrap_or(false) {
+            present_update_prompt(&app, &state, &info);
+        }
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+fn get_pending_update(state: State<AppState>) -> Option<UpdateInfo> {
+    state.available_update.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn dismiss_update_prompt(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let stealth = state
+        .settings
+        .lock()
+        .map(|s| s.stealth.clone())
+        .unwrap_or_default();
+    state
+        .coordinator
+        .set_window_visible(&app, "updater", false, false, &stealth)
+}
+
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    on_progress: Channel<UpdateDownloadProgress>,
+) -> Result<String, String> {
+    if state
+        .active_update_install
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("An update installation is already in progress.".to_string());
+    }
+    let _guard = ActiveFlagGuard(&state.active_update_install);
+
+    let info = match state.available_update.lock().ok().and_then(|g| g.clone()) {
+        Some(cached) if cached.update_available && cached.download_url.is_some() => cached,
+        _ => {
+            let fresh = updater::check_latest_release(
+                &state.pipeline.http_client,
+                std::time::Duration::from_secs(10),
+            )
+            .await?;
+            if let Ok(mut guard) = state.available_update.lock() {
+                *guard = Some(fresh.clone());
+            }
+            fresh
+        }
+    };
+
+    if !info.update_available {
+        return Err(format!(
+            "Already running the latest version (v{}).",
+            info.current_version
+        ));
+    }
+
+    let downloaded_path =
+        updater::download_and_verify_update(&state.pipeline.http_client, &info, |prog| {
+            let _ = on_progress.send(prog);
+        })
+        .await?;
+
+    let _ = on_progress.send(UpdateDownloadProgress {
+        downloaded_bytes: info.asset_size_bytes.unwrap_or(0),
+        total_bytes: info.asset_size_bytes,
+        percent: 100,
+        stage: "installing",
+        message: "Launching installer...".to_string(),
+    });
+
+    #[cfg(target_os = "windows")]
+    {
+        updater::launch_installer(&downloaded_path)?;
+        let _ = state.pipeline.stop_listening();
+        let app_exit = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            app_exit.exit(0);
+        });
+        Ok("Installer launched. CrackIt will close to complete the update.".to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let path_for_install = downloaded_path.clone();
+        let installed_and_relaunched =
+            tokio::task::spawn_blocking(move || updater::install_linux_deb(&path_for_install))
+                .await
+                .map_err(|e| format!("Update installer task failed: {e}"))??;
+        if installed_and_relaunched {
+            let _ = state.pipeline.stop_listening();
+            let app_exit = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                app_exit.exit(0);
+            });
+            Ok("Update installed. Restarting...".to_string())
+        } else {
+            Ok(format!(
+                "Update downloaded to {} and opened in your package installer.",
+                downloaded_path.display()
+            ))
+        }
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Ok(format!(
+            "Update downloaded to {}. Open the package to finish updating.",
+            downloaded_path.display()
+        ))
+    }
+}
+
 #[tauri::command]
 fn reset_settings_to_defaults(
     app: AppHandle,
@@ -284,7 +444,14 @@ fn update_settings(
     } else {
         let mut status = platform::current_stealth_status();
         status.non_activating = next.stealth.non_activating;
-        status.capture_excluded = next.stealth.exclude_from_capture;
+        #[cfg(target_os = "windows")]
+        {
+            status.capture_excluded = next.stealth.exclude_from_capture;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            status.capture_excluded = false;
+        }
         status.layered_stripped = !next.stealth.click_through;
         status
     };
@@ -371,13 +538,53 @@ fn set_pill_banner(app: AppHandle, state: State<AppState>, open: bool) -> Result
 
 #[tauri::command]
 fn open_answer_deck(app: AppHandle, state: State<AppState>) -> Result<(), String> {
-    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(10);
+    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
     state.coordinator.open_answer_deck(&app, gap)
 }
 
 #[tauri::command]
 fn close_answer_deck(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     state.coordinator.close_answer_deck(&app)
+}
+
+fn toggle_answer_deck_surface(app: &AppHandle, state: &AppState) -> Result<bool, String> {
+    let snap = state.coordinator.snapshot();
+    let actually_visible = state.coordinator.is_window_actually_visible(app, "answer");
+    let currently_open = snap.hud_visible && snap.answer_open && actually_visible;
+    if currently_open {
+        state.coordinator.close_answer_deck(app)?;
+        Ok(false)
+    } else {
+        let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
+        state.coordinator.open_answer_deck(app, gap)?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn toggle_answer_deck(app: AppHandle, state: State<AppState>) -> Result<bool, String> {
+    toggle_answer_deck_surface(&app, &state)
+}
+
+fn focus_chat_input_surface(app: &AppHandle, state: &AppState) -> Result<(), String> {
+    let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
+    let snap = state.coordinator.snapshot();
+    let actually_visible = state.coordinator.is_window_actually_visible(app, "answer");
+    if !(snap.hud_visible && snap.answer_open && actually_visible) {
+        state
+            .coordinator
+            .open_answer_deck(app, settings.window_gap_px)?;
+    }
+    state
+        .coordinator
+        .set_input_focus_unlock(app, "answer", &settings, true)?;
+    let _ = app.emit_to("answer", "hud:focus-followup", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn focus_chat_input(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    focus_chat_input_surface(&app, &state)
 }
 
 #[tauri::command]
@@ -402,6 +609,12 @@ fn close_snipper(app: AppHandle, state: State<AppState>) -> Result<(), String> {
 static SETTINGS_HOTKEY_REGISTERED: AtomicBool = AtomicBool::new(false);
 static CHAT_PREV_HOTKEY_REGISTERED: AtomicBool = AtomicBool::new(false);
 static CHAT_NEXT_HOTKEY_REGISTERED: AtomicBool = AtomicBool::new(false);
+static REGISTERED_SHORTCUTS: std::sync::OnceLock<Mutex<HashMap<String, bool>>> =
+    std::sync::OnceLock::new();
+
+fn registered_shortcuts_map() -> &'static Mutex<HashMap<String, bool>> {
+    REGISTERED_SHORTCUTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 fn toggle_settings_surface(
     app: &AppHandle,
@@ -456,6 +669,14 @@ fn get_chat_switch_shortcuts_registered() -> ChatSwitchShortcutsStatus {
         prev: CHAT_PREV_HOTKEY_REGISTERED.load(Ordering::Acquire),
         next: CHAT_NEXT_HOTKEY_REGISTERED.load(Ordering::Acquire),
     }
+}
+
+#[tauri::command]
+fn get_registered_shortcuts_status() -> HashMap<String, bool> {
+    registered_shortcuts_map()
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -1535,6 +1756,7 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
     CHAT_PREV_HOTKEY_REGISTERED.store(false, Ordering::Release);
     CHAT_NEXT_HOTKEY_REGISTERED.store(false, Ordering::Release);
 
+    let mut status_map: HashMap<String, bool> = HashMap::new();
     let canonical = config::settings::default_shortcuts();
     for action in canonical.keys() {
         let accelerator = shortcuts
@@ -1593,9 +1815,10 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                     let _ = app_handle.emit("hud:shortcut-mic", ());
                 }
                 "chat_focus" => {
-                    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
-                    let _ = state.coordinator.open_answer_deck(app_handle, gap);
-                    let _ = app_handle.emit("hud:focus-followup", ());
+                    let _ = toggle_answer_deck_surface(app_handle, &state);
+                }
+                "chat_input" => {
+                    let _ = focus_chat_input_surface(app_handle, &state);
                 }
                 "chat_prev" => {
                     step_chat_session_and_emit(app_handle, &state, -1);
@@ -1610,6 +1833,7 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
             }
         }) {
             warn!(shortcut = %accelerator, action = %action, error = %err, "failed registering global shortcut");
+            status_map.insert(action.clone(), false);
             match action.as_str() {
                 "settings" => SETTINGS_HOTKEY_REGISTERED.store(false, Ordering::Release),
                 "chat_prev" => CHAT_PREV_HOTKEY_REGISTERED.store(false, Ordering::Release),
@@ -1617,6 +1841,7 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                 _ => {}
             }
         } else {
+            status_map.insert(action.clone(), true);
             match action.as_str() {
                 "settings" => SETTINGS_HOTKEY_REGISTERED.store(true, Ordering::Release),
                 "chat_prev" => CHAT_PREV_HOTKEY_REGISTERED.store(true, Ordering::Release),
@@ -1625,6 +1850,10 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
             }
         }
     }
+    if let Ok(mut guard) = registered_shortcuts_map().lock() {
+        *guard = status_map.clone();
+    }
+    let _ = app.emit("hud:shortcuts-status", &status_map);
 }
 
 pub fn run() {
@@ -1681,10 +1910,12 @@ pub fn run() {
                 profile: Mutex::new(profile),
                 chats: Mutex::new(chats),
                 github_stats_cache: Mutex::new(None),
+                available_update: Mutex::new(None),
                 coordinator,
                 pipeline,
                 download_control: DownloadControl::default(),
                 active_download: AtomicBool::new(false),
+                active_update_install: AtomicBool::new(false),
                 panic_generation: AtomicU64::new(0),
                 #[cfg(target_os = "windows")]
                 typer: WindowsKeyTyper::default(),
@@ -1700,13 +1931,40 @@ pub fn run() {
                 st.coordinator
                     .ensure_startup_surfaces(&startup_handle, &current);
             });
+            let update_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                let st = update_handle.state::<AppState>();
+                match updater::check_latest_release(
+                    &st.pipeline.http_client,
+                    std::time::Duration::from_secs(6),
+                )
+                .await
+                {
+                    Ok(info) if info.update_available => {
+                        info!(
+                            current = %info.current_version,
+                            latest = %info.latest_version,
+                            "new CrackIt update available on GitHub"
+                        );
+                        present_update_prompt(&update_handle, &st, &info);
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        warn!(error = %err, "startup GitHub update check skipped");
+                    }
+                }
+            });
             info!("CrackIt HUD & Native Core active");
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let label = window.label();
-                if matches!(label, "settings" | "answer" | "snipper" | "onboarding") {
+                if matches!(
+                    label,
+                    "settings" | "answer" | "snipper" | "onboarding" | "updater"
+                ) {
                     api.prevent_close();
                     let app = window.app_handle();
                     let state = app.state::<AppState>();
@@ -1724,6 +1982,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_state,
             get_github_repo_stats,
+            check_for_app_update,
+            get_pending_update,
+            dismiss_update_prompt,
+            install_app_update,
             update_settings,
             reset_settings_to_defaults,
             restart_onboarding,
@@ -1735,11 +1997,14 @@ pub fn run() {
             set_pill_banner,
             open_answer_deck,
             close_answer_deck,
+            toggle_answer_deck,
+            focus_chat_input,
             open_snipper,
             close_snipper,
             toggle_settings_window,
             is_settings_shortcut_registered,
             get_chat_switch_shortcuts_registered,
+            get_registered_shortcuts_status,
             set_input_focus_unlock,
             begin_window_drag,
             complete_onboarding,

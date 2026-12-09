@@ -1,7 +1,7 @@
 use crate::platform::traits::{StealthConfig, StealthOverlay, StealthStatus};
 use tauri::WebviewWindow;
 
-/// Linux desktop overlay handler (always-on-top + click-through; OS capture exclusion unavailable on X11/Wayland).
+/// Linux desktop overlay handler (always-on-top, skip taskbar/window-pickers, click-through).
 #[derive(Default)]
 pub struct LinuxStealth;
 
@@ -11,7 +11,7 @@ impl StealthOverlay for LinuxStealth {
             capture_excluded: false,
             non_activating: false,
             layered_stripped: false,
-            summary: "Linux HUD · Always-on-top overlay (OS screen-share hiding is Windows-only)"
+            summary: "Linux HUD · Hidden from taskbar & window pickers (full-monitor capture depends on display server)"
                 .to_string(),
         }
     }
@@ -22,6 +22,7 @@ impl StealthOverlay for LinuxStealth {
         config: &StealthConfig,
     ) -> Result<StealthStatus, String> {
         let _ = window.set_always_on_top(true);
+        let _ = window.set_skip_taskbar(true);
         let _ = window.set_ignore_cursor_events(config.click_through);
         Ok(self.capabilities())
     }

@@ -18,6 +18,8 @@ import type {
   StreamDelta,
   TranscriptLine,
   TyperStatusPayload,
+  UpdateDownloadProgress,
+  UpdateInfo,
   WhisperModelId,
   WhisperModelSpec,
 } from '../lib/types';
@@ -111,6 +113,12 @@ export function createHudClient() {
     async closeAnswerDeck(): Promise<void> {
       return invoke('close_answer_deck');
     },
+    async toggleAnswerDeck(): Promise<boolean> {
+      return invoke<boolean>('toggle_answer_deck');
+    },
+    async focusChatInput(): Promise<void> {
+      return invoke('focus_chat_input');
+    },
     async openSnipper(): Promise<void> {
       return invoke('open_snipper');
     },
@@ -125,6 +133,9 @@ export function createHudClient() {
     },
     async getChatSwitchShortcutsRegistered(): Promise<{ prev: boolean; next: boolean }> {
       return invoke<{ prev: boolean; next: boolean }>('get_chat_switch_shortcuts_registered');
+    },
+    async getRegisteredShortcutsStatus(): Promise<Record<string, boolean>> {
+      return invoke<Record<string, boolean>>('get_registered_shortcuts_status');
     },
     async toggleClickThrough(): Promise<StealthStatus> {
       return invoke<StealthStatus>('toggle_click_through');
@@ -254,6 +265,22 @@ export function createHudClient() {
     async startTapType(text: string): Promise<void> {
       return invoke('start_tap_type', { text });
     },
+    async checkForAppUpdate(openIfAvailable = false): Promise<UpdateInfo> {
+      return invoke<UpdateInfo>('check_for_app_update', { openIfAvailable });
+    },
+    async getPendingUpdate(): Promise<UpdateInfo | null> {
+      return invoke<UpdateInfo | null>('get_pending_update');
+    },
+    async dismissUpdatePrompt(): Promise<void> {
+      return invoke('dismiss_update_prompt');
+    },
+    async installAppUpdate(
+      onProgressCb: (prog: UpdateDownloadProgress) => void
+    ): Promise<string> {
+      const onProgress = new Channel<UpdateDownloadProgress>();
+      onProgress.onmessage = (msg) => onProgressCb(msg);
+      return invoke<string>('install_app_update', { onProgress });
+    },
     async quitApp(): Promise<void> {
       return invoke('quit_app');
     },
@@ -317,8 +344,14 @@ export function createHudClient() {
     onFocusFollowup(cb: () => void) {
       return listen('hud:focus-followup', () => cb());
     },
+    onShortcutsStatus(cb: (status: Record<string, boolean>) => void) {
+      return listen<Record<string, boolean>>('hud:shortcuts-status', (e) => cb(e.payload));
+    },
     onOnboardingReset(cb: () => void) {
       return listen('hud:onboarding-reset', () => cb());
+    },
+    onUpdateAvailable(cb: (info: UpdateInfo) => void) {
+      return listen<UpdateInfo>('hud:update-available', (e) => cb(e.payload));
     },
     onDragDrop(cb: (payload: DragDropEvent) => void) {
       return getCurrentWebview().onDragDropEvent((event) => cb(event.payload));

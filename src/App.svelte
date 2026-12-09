@@ -27,6 +27,8 @@
     StreamDelta,
     TranscriptLine,
     TyperStatusPayload,
+    UpdateDownloadProgress,
+    UpdateInfo,
     WhisperModelId,
     WhisperModelSpec,
   } from './lib/types';
@@ -35,16 +37,29 @@
   import SnipperOverlay from './windows/SnipperOverlay.svelte';
   import SettingsDrawer from './windows/SettingsDrawer.svelte';
   import Onboarding from './windows/Onboarding.svelte';
+  import UpdatePrompt from './windows/UpdatePrompt.svelte';
 
   function resolveSurface(): HudWindowLabel {
     try {
       const label = getCurrentWindow().label;
-      if (label === 'answer' || label === 'snipper' || label === 'settings' || label === 'onboarding') {
+      if (
+        label === 'answer' ||
+        label === 'snipper' ||
+        label === 'settings' ||
+        label === 'onboarding' ||
+        label === 'updater'
+      ) {
         return label;
       }
     } catch {
       const hash = window.location.hash.replace('#', '');
-      if (hash === 'answer' || hash === 'snipper' || hash === 'settings' || hash === 'onboarding') {
+      if (
+        hash === 'answer' ||
+        hash === 'snipper' ||
+        hash === 'settings' ||
+        hash === 'onboarding' ||
+        hash === 'updater'
+      ) {
         return hash;
       }
     }
@@ -92,6 +107,7 @@
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
   let collapsePopoversTick = $state(0);
+  let registeredShortcuts = $state<Record<string, boolean>>({});
   let globalSettingsHotkeyRegistered = $state(false);
   let globalChatPrevHotkeyRegistered = $state(false);
   let globalChatNextHotkeyRegistered = $state(false);
@@ -100,6 +116,11 @@
     typedChars: 0,
     totalChars: 0,
   });
+  let pendingUpdate = $state<UpdateInfo | null>(null);
+  let updateProgress = $state<UpdateDownloadProgress | null>(null);
+  let updatingApp = $state(false);
+  let updateStatusMessage = $state<string | null>(null);
+  let updateErrorMessage = $state<string | null>(null);
   let dropFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let bootLoaded = $state(false);
   let voiceRuntimeError = $state<string | null>(null);
@@ -143,6 +164,16 @@
     void hud.selectChatSession(sessionId).catch(() => {});
   }
 
+  function isGloballyRegistered(actionId: 'snap' | 'snip' | 'visibility' | 'click_through' | 'mic_toggle' | 'chat_focus' | 'chat_input' | 'chat_prev' | 'chat_next' | 'settings' | 'panic'): boolean {
+    if (actionId in registeredShortcuts) {
+      return Boolean(registeredShortcuts[actionId]);
+    }
+    if (actionId === 'settings') return globalSettingsHotkeyRegistered;
+    if (actionId === 'chat_prev') return globalChatPrevHotkeyRegistered;
+    if (actionId === 'chat_next') return globalChatNextHotkeyRegistered;
+    return false;
+  }
+
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
     if (document.querySelector('[data-shortcut-capturing="true"]')) return;
@@ -150,6 +181,15 @@
     const prevAccel = resolveShortcut(settings.shortcuts, 'chat_prev');
     const nextAccel = resolveShortcut(settings.shortcuts, 'chat_next');
     const settingsAccel = resolveShortcut(settings.shortcuts, 'settings');
+    const chatToggleAccel = resolveShortcut(settings.shortcuts, 'chat_focus');
+    const chatInputAccel = resolveShortcut(settings.shortcuts, 'chat_input');
+    const snapAccel = resolveShortcut(settings.shortcuts, 'snap');
+    const snipAccel = resolveShortcut(settings.shortcuts, 'snip');
+    const visibilityAccel = resolveShortcut(settings.shortcuts, 'visibility');
+    const clickThroughAccel = resolveShortcut(settings.shortcuts, 'click_through');
+    const micAccel = resolveShortcut(settings.shortcuts, 'mic_toggle');
+    const panicAccel = resolveShortcut(settings.shortcuts, 'panic');
+
     const chatSwitchDir = matchesAccelerator(e, prevAccel)
       ? -1
       : matchesAccelerator(e, nextAccel)
@@ -157,9 +197,9 @@
         : matchChatSwitchShortcut(e);
     if (chatSwitchDir !== 0) {
       const globalRegistered =
-        chatSwitchDir < 0 ? globalChatPrevHotkeyRegistered : globalChatNextHotkeyRegistered;
+        chatSwitchDir < 0 ? isGloballyRegistered('chat_prev') : isGloballyRegistered('chat_next');
+      e.preventDefault();
       if (!globalRegistered) {
-        e.preventDefault();
         const next = stepChatSessionTarget(chatSessions, activeChatId, chatSwitchDir);
         if (next) {
           selectChatSession(next.sessionId);
@@ -167,11 +207,29 @@
       }
       return;
     }
-    if (!globalSettingsHotkeyRegistered && matchesAccelerator(e, settingsAccel)) {
-      e.preventDefault();
-      void hud.toggleSettings();
-      return;
+
+    const shortcutHandlers: [Parameters<typeof isGloballyRegistered>[0], string, () => void][] = [
+      ['chat_focus', chatToggleAccel, () => void hud.toggleAnswerDeck().then((open) => (answerOpen = open))],
+      ['chat_input', chatInputAccel, () => void hud.focusChatInput()],
+      ['settings', settingsAccel, () => void hud.toggleSettings()],
+      ['snap', snapAccel, () => void handleSnapAction()],
+      ['snip', snipAccel, () => void handleSnipAction()],
+      ['visibility', visibilityAccel, () => void hud.toggleVisibility()],
+      ['click_through', clickThroughAccel, () => void hud.toggleClickThrough()],
+      ['mic_toggle', micAccel, () => void toggleMicListening()],
+      ['panic', panicAccel, () => void hud.panicWipe()],
+    ];
+
+    for (const [actionId, accel, run] of shortcutHandlers) {
+      if (matchesAccelerator(e, accel)) {
+        e.preventDefault();
+        if (!isGloballyRegistered(actionId)) {
+          run();
+        }
+        return;
+      }
     }
+
     if (surface === 'settings' && e.key === 'Escape' && !(e.target instanceof HTMLSelectElement)) {
       e.preventDefault();
       void hud.toggleSettings(false);
@@ -450,6 +508,17 @@
       hud.onCollapsePopovers(() => {
         collapsePopoversTick += 1;
       }),
+      hud.onShortcutsStatus((status) => {
+        registeredShortcuts = status;
+        globalSettingsHotkeyRegistered = Boolean(status.settings);
+        globalChatPrevHotkeyRegistered = Boolean(status.chat_prev);
+        globalChatNextHotkeyRegistered = Boolean(status.chat_next);
+      }),
+      hud.onUpdateAvailable((info) => {
+        pendingUpdate = info;
+        updateErrorMessage = null;
+        updateStatusMessage = null;
+      }),
       hud.onTyperState((payload) => {
         if (payload.state === 'done' || payload.state === 'cancelled') {
           typerStatus = { state: 'idle', typedChars: 0, totalChars: 0, remainingSecs: null };
@@ -500,6 +569,7 @@
         apiKeysConfigured = boot.apiKeysConfigured;
         syncChatsFromBackend(boot.chats, boot.activeChatId);
         bootLoaded = true;
+        registeredShortcuts = await hud.getRegisteredShortcutsStatus().catch(() => ({}));
         globalSettingsHotkeyRegistered = await hud.isSettingsShortcutRegistered();
         const chatHotkeys = await hud.getChatSwitchShortcutsRegistered();
         globalChatPrevHotkeyRegistered = chatHotkeys.prev;
@@ -515,6 +585,9 @@
           void hud.getGitHubStats().then((stats) => {
             githubStats = stats;
           }).catch(() => {});
+        }
+        if (surface === 'updater') {
+          pendingUpdate = await hud.getPendingUpdate();
         }
       } catch {
         // Pure browser preview fallback
@@ -593,6 +666,22 @@
       void hud.logFrontendEvent(cancelled ? 'INFO' : 'ERROR', 'whisper', `Download ${modelId}: ${msg}`);
     }
   }
+
+  async function handleInstallUpdate() {
+    updatingApp = true;
+    updateErrorMessage = null;
+    updateStatusMessage = null;
+    try {
+      const msg = await hud.installAppUpdate((prog) => {
+        updateProgress = prog;
+      });
+      updateStatusMessage = msg;
+    } catch (err) {
+      updateErrorMessage = err instanceof Error ? err.message : String(err);
+    } finally {
+      updatingApp = false;
+    }
+  }
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -616,9 +705,15 @@
     onSelectSkill={(activeSkill) => void saveSettings({ ...settings, activeSkill })}
     onSelectLanguage={(codingLanguage) => void saveSettings({ ...settings, codingLanguage })}
     onToggleAnswer={() => {
-      answerOpen = !answerOpen;
-      void (answerOpen ? hud.openAnswerDeck() : hud.closeAnswerDeck());
+      void hud.toggleAnswerDeck().then((open) => {
+        answerOpen = open;
+      });
     }}
+    onTogglePrivateMode={() =>
+      void saveSettings({
+        ...settings,
+        stealth: { ...settings.stealth, excludeFromCapture: !settings.stealth.excludeFromCapture },
+      })}
     onToggleClickThrough={() => void hud.toggleClickThrough()}
     onOpenSettings={() => void hud.toggleSettings()}
     onHideAll={() => void hud.toggleVisibility()}
@@ -718,8 +813,20 @@
         apiKeysConfigured = boot.apiKeysConfigured;
       })}
     onRestartOnboarding={() => void hud.restartOnboarding()}
+    onCheckForUpdate={() => hud.checkForAppUpdate(true)}
     onClose={() => void hud.toggleSettings(false)}
     onQuit={() => void hud.quitApp()}
+  />
+{:else if surface === 'updater'}
+  <UpdatePrompt
+    update={pendingUpdate}
+    progress={updateProgress}
+    installing={updatingApp}
+    statusMessage={updateStatusMessage}
+    errorMessage={updateErrorMessage}
+    onUpdateNow={() => void handleInstallUpdate()}
+    onLater={() => void hud.dismissUpdatePrompt()}
+    onOpenUrl={(url) => void hud.openExternalUrl(url)}
   />
 {:else}
   <Onboarding

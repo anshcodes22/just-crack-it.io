@@ -1,4 +1,5 @@
 {
+  "mainBinaryName": "terminal-host",
   "bundle": {
     "targets": ["deb"],
     "linux": {
