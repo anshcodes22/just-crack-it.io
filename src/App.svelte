@@ -562,6 +562,9 @@
       // Subscribe to Tauri events before snapshotting state so early startup answers cannot slip past.
       await unlistenPromise.catch(() => []);
       try {
+        if (surface === 'updater') {
+          pendingUpdate = await hud.getPendingUpdate();
+        }
         const boot = await hud.bootstrap();
         settings = boot.settings;
         stealth = boot.stealth;
@@ -585,9 +588,6 @@
           void hud.getGitHubStats().then((stats) => {
             githubStats = stats;
           }).catch(() => {});
-        }
-        if (surface === 'updater') {
-          pendingUpdate = await hud.getPendingUpdate();
         }
       } catch {
         // Pure browser preview fallback
@@ -709,11 +709,6 @@
         answerOpen = open;
       });
     }}
-    onTogglePrivateMode={() =>
-      void saveSettings({
-        ...settings,
-        stealth: { ...settings.stealth, excludeFromCapture: !settings.stealth.excludeFromCapture },
-      })}
     onToggleClickThrough={() => void hud.toggleClickThrough()}
     onOpenSettings={() => void hud.toggleSettings()}
     onHideAll={() => void hud.toggleVisibility()}

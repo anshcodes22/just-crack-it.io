@@ -1035,10 +1035,9 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     target.remove();
   });
 
-  it('toggles Private Mode from CommandPill and focuses chat input on focusFollowupTick', () => {
+  it('keeps Stealth / Private Mode checkbox in Settings rather than CommandPill and focuses chat input on focusFollowupTick', () => {
     const pillTarget = document.createElement('div');
     document.body.appendChild(pillTarget);
-    const onTogglePrivateMode = vi.fn();
 
     const pill = mount(CommandPill, {
       target: pillTarget,
@@ -1059,7 +1058,6 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         onSelectSkill: vi.fn(),
         onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
-        onTogglePrivateMode,
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onHideAll: vi.fn(),
@@ -1070,13 +1068,60 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
 
     const privateBtn = Array.from(pillTarget.querySelectorAll('button')).find((b) =>
       b.title.includes('Private Mode')
-    ) as HTMLButtonElement;
-    expect(privateBtn).not.toBeNull();
-    privateBtn.click();
-    expect(onTogglePrivateMode).toHaveBeenCalledTimes(1);
+    );
+    expect(privateBtn).toBeUndefined();
 
     unmount(pill);
     pillTarget.remove();
+
+    const settingsTarget = document.createElement('div');
+    document.body.appendChild(settingsTarget);
+    const onSave = vi.fn();
+    const settingsInstance = mount(SettingsDrawer, {
+      target: settingsTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        stealth: {
+          captureExcluded: true,
+          nonActivating: true,
+          layeredStripped: true,
+          summary: 'ok',
+        },
+        apiKeysConfigured: {},
+        whisperModels: [],
+        downloadProgress: null,
+        profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
+        onSave,
+        onSaveKey: vi.fn(),
+        onDownloadWhisper: vi.fn(),
+        onSaveProfile: vi.fn(),
+        onClose: vi.fn(),
+        onQuit: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const stealthTab = Array.from(settingsTarget.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Stealth & Keys')
+    ) as HTMLButtonElement;
+    stealthTab.click();
+    flushSync();
+
+    const stealthCheckbox = settingsTarget.querySelector(
+      'input[type="checkbox"][data-stealth-toggle="excludeFromCapture"]'
+    ) as HTMLInputElement;
+    expect(stealthCheckbox).not.toBeNull();
+    expect(stealthCheckbox.checked).toBe(true);
+    stealthCheckbox.click();
+    flushSync();
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stealth: expect.objectContaining({ excludeFromCapture: false }),
+      })
+    );
+
+    unmount(settingsInstance);
+    settingsTarget.remove();
 
     const deckTarget = document.createElement('div');
     document.body.appendChild(deckTarget);

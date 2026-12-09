@@ -1141,7 +1141,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <div class="flex items-center gap-1.5 font-medium">
-                    <span>Private Mode (Hide from Screen Share & Recording)</span>
+                    <span>Stealth / Private Mode (Hide from Screen Share & Recording)</span>
                     <button type="button" onclick={() => toggleInfo('hideShare')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
                       <Info class="w-3.5 h-3.5" />
                     </button>
@@ -1150,6 +1150,7 @@
                 </div>
                 <input
                   type="checkbox"
+                  data-stealth-toggle="excludeFromCapture"
                   checked={draft.stealth.excludeFromCapture}
                   onchange={(e) => {
                     const next = clonePlain(draft);

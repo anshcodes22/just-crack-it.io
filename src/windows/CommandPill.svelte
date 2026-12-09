@@ -11,8 +11,6 @@
     MicOff,
     MousePointerClick,
     Settings,
-    Shield,
-    ShieldOff,
     X,
   } from 'lucide-svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
@@ -38,7 +36,6 @@
     onSelectSkill: (skillId: string) => void;
     onSelectLanguage: (langId: string) => void;
     onToggleAnswer: () => void;
-    onTogglePrivateMode?: () => void;
     onToggleClickThrough: () => void;
     onOpenSettings: () => void;
     onHideAll: () => void;
@@ -63,7 +60,6 @@
     onSelectSkill,
     onSelectLanguage,
     onToggleAnswer,
-    onTogglePrivateMode,
     onToggleClickThrough,
     onOpenSettings,
     onHideAll,
@@ -301,32 +297,6 @@
       >
         <MessageSquare class="w-3.5 h-3.5" />
       </button>
-
-      {#if onTogglePrivateMode}
-        <button
-          type="button"
-          onclick={() => {
-            collapseAllMenus();
-            onTogglePrivateMode?.();
-          }}
-          class="rounded-lg p-1.5 transition-colors cursor-pointer {stealth.captureExcluded
-            ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-            : settings.stealth.excludeFromCapture
-              ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-              : 'text-rose-400 hover:bg-rose-500/15'}"
-          title={stealth.captureExcluded
-            ? 'Private Mode ON — Invisible in OBS, Zoom, Google Meet & Teams (click to toggle)'
-            : settings.stealth.excludeFromCapture
-              ? `Private Mode: ${stealth.summary}`
-              : 'Private Mode OFF — Visible in screen share (click to enable)'}
-        >
-          {#if settings.stealth.excludeFromCapture}
-            <Shield class="w-3.5 h-3.5" />
-          {:else}
-            <ShieldOff class="w-3.5 h-3.5" />
-          {/if}
-        </button>
-      {/if}
 
       <button
         type="button"

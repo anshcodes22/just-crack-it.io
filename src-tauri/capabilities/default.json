@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default CrackIt HUD capabilities across overlay surfaces",
-  "windows": ["pill", "answer", "snipper", "settings", "onboarding"],
+  "windows": ["pill", "answer", "snipper", "settings", "onboarding", "updater"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
