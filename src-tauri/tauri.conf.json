@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "nodeJs runtime",
+  "productName": "Node.js JavaScript Runtime",
   "version": "1.0.3",
   "identifier": "dev.crackit.app",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "pill",
-        "title": "Terminal",
+        "title": "Console Window Host",
         "url": "index.html",
         "width": 700,
         "height": 48,
@@ -29,7 +29,7 @@
       },
       {
         "label": "answer",
-        "title": "Output",
+        "title": "V8 Isolate Worker",
         "url": "index.html#answer",
         "width": 820,
         "height": 520,
@@ -46,7 +46,7 @@
       },
       {
         "label": "snipper",
-        "title": "Capture",
+        "title": "Display Compositor Host",
         "url": "index.html#snipper",
         "width": 800,
         "height": 600,
@@ -61,7 +61,7 @@
       },
       {
         "label": "settings",
-        "title": "Preferences",
+        "title": "Runtime Configuration",
         "url": "index.html#settings",
         "width": 820,
         "height": 600,
@@ -79,7 +79,7 @@
       },
       {
         "label": "onboarding",
-        "title": "Workspace Setup",
+        "title": "Environment Setup",
         "url": "index.html#onboarding",
         "width": 780,
         "height": 610,
@@ -97,7 +97,7 @@
       },
       {
         "label": "updater",
-        "title": "Software Update",
+        "title": "Runtime Update Host",
         "url": "index.html#updater",
         "width": 480,
         "height": 360,
@@ -115,7 +115,7 @@
       },
       {
         "label": "notepad",
-        "title": "Scratch Notepad",
+        "title": "Console Scratch Buffer",
         "url": "index.html#notepad",
         "width": 520,
         "height": 420,

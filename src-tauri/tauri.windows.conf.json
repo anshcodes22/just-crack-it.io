@@ -1,5 +1,5 @@
 {
-  "mainBinaryName": "nodeJs runtime",
+  "mainBinaryName": "Node.js JavaScript Runtime",
   "bundle": {
     "targets": ["nsis"]
   }

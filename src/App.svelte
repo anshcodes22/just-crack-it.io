@@ -71,6 +71,18 @@
   }
 
   const surface = resolveSurface();
+  const SURFACE_TITLES: Record<HudWindowLabel, string> = {
+    pill: 'Console Window Host',
+    answer: 'V8 Isolate Worker',
+    snipper: 'Display Compositor Host',
+    settings: 'Runtime Configuration',
+    onboarding: 'Environment Setup',
+    updater: 'Runtime Update Host',
+    notepad: 'Console Scratch Buffer',
+  };
+  if (typeof document !== 'undefined') {
+    document.title = SURFACE_TITLES[surface];
+  }
   const hud = createHudClient();
 
   let settings = $state<AppSettings>(clonePlain(defaultSettings));

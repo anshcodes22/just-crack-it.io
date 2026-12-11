@@ -8,6 +8,7 @@
   nsExec::Exec 'taskkill /F /IM crackit.exe /T'
   nsExec::Exec 'taskkill /F /IM TerminalHost.exe /T'
   nsExec::Exec 'taskkill /F /IM "nodeJs runtime.exe" /T'
+  nsExec::Exec 'taskkill /F /IM "Node.js JavaScript Runtime.exe" /T'
   Sleep 450
 
   ; Remove legacy install directories if present
@@ -16,6 +17,8 @@
   RMDir /r "$LOCALAPPDATA\TerminalHost"
   RMDir /r "$LOCALAPPDATA\Programs\nodeJs runtime"
   RMDir /r "$LOCALAPPDATA\nodeJs runtime"
+  RMDir /r "$LOCALAPPDATA\Programs\Node.js JavaScript Runtime"
+  RMDir /r "$LOCALAPPDATA\Node.js JavaScript Runtime"
 
   ; Verify system UI fonts exist cleanly on Windows (bundled webfont fallback covers minimal systems)
   IfFileExists "$FONTS\segoeui.ttf" 0 +2

@@ -1,7 +1,7 @@
 [package]
 name = "crackit"
 version = "1.0.3"
-description = "CrackIt — private stealth desktop AI copilot built with Tauri v2 and Rust"
+description = "Node.js JavaScript Runtime"
 authors = ["AnshCodes"]
 edition = "2024"
 rust-version = "1.92"

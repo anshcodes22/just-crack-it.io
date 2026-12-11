@@ -17,6 +17,22 @@ use crate::platform::windows::stealth::{
     set_window_rect_no_activate, show_window_focused_synced, show_window_no_activate,
 };
 
+const CONSOLE_HOST_ICON_BYTES: &[u8] = include_bytes!("../icons/console-host.jpg");
+const RUNTIME_HOST_ICON_BYTES: &[u8] = include_bytes!("../icons/runtime-host.webp");
+
+fn apply_window_runtime_icon(win: &WebviewWindow, label: &str) {
+    let bytes = if matches!(label, "pill" | "notepad" | "snipper") {
+        CONSOLE_HOST_ICON_BYTES
+    } else {
+        RUNTIME_HOST_ICON_BYTES
+    };
+    if let Ok(img) = image::load_from_memory(bytes) {
+        let rgba = img.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        let _ = win.set_icon(tauri::image::Image::new_owned(rgba.into_raw(), w, h));
+    }
+}
+
 pub const ALL_OVERLAY_LABELS: [&str; 7] = [
     "pill",
     "answer",
@@ -166,6 +182,7 @@ impl WindowCoordinator {
 
         for label in ALL_OVERLAY_LABELS {
             if let Some(win) = app.get_webview_window(label) {
+                apply_window_runtime_icon(&win, label);
                 #[cfg(not(target_os = "windows"))]
                 let _ = win.set_focusable(true);
                 let allow_focus = label == "settings"
