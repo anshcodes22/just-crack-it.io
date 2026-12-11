@@ -277,15 +277,20 @@ export function mergeBackendChats(
 }
 
 /**
- * Maps `Ctrl/Cmd+Shift+<` and `Ctrl/Cmd+Shift+>` keyboard events to `-1` (prev) or `1` (next).
+ * Maps `Ctrl/Cmd+Shift+<` / `Ctrl/Cmd+Shift+ArrowLeft` and `Ctrl/Cmd+Shift+>` / `Ctrl/Cmd+Shift+ArrowRight`
+ * keyboard events to `-1` (prev) or `1` (next).
  */
 export function matchChatSwitchShortcut(
   e: Pick<KeyboardEvent, 'isComposing' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'key' | 'code'>
 ): -1 | 0 | 1 {
   if (e.isComposing) return 0;
   if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return 0;
-  if (e.key === '<' || (e.code === 'Comma' && e.key !== '>')) return -1;
-  if (e.key === '>' || (e.code === 'Period' && e.key !== '<')) return 1;
+  if (e.key === '<' || e.key === 'ArrowLeft' || e.code === 'ArrowLeft' || (e.code === 'Comma' && e.key !== '>')) {
+    return -1;
+  }
+  if (e.key === '>' || e.key === 'ArrowRight' || e.code === 'ArrowRight' || (e.code === 'Period' && e.key !== '<')) {
+    return 1;
+  }
   return 0;
 }
 

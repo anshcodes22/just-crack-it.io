@@ -14,6 +14,7 @@ import type {
   LlmProviderId,
   LogEntry,
   ModelDownloadProgress,
+  StagedSnapshot,
   StealthStatus,
   StreamDelta,
   TranscriptLine,
@@ -128,6 +129,21 @@ export function createHudClient() {
     async toggleSettings(open?: boolean): Promise<void> {
       return invoke('toggle_settings_window', { open: open ?? null });
     },
+    async toggleNotepad(open?: boolean): Promise<boolean> {
+      return invoke<boolean>('toggle_notepad_window', { open: open ?? null });
+    },
+    async getNotepadText(): Promise<string> {
+      return invoke<string>('get_notepad_text');
+    },
+    async setNotepadText(text: string): Promise<void> {
+      return invoke('set_notepad_text', { text });
+    },
+    async getStagedSnapshot(): Promise<StagedSnapshot | null> {
+      return invoke<StagedSnapshot | null>('get_staged_snapshot');
+    },
+    async clearStagedSnapshot(): Promise<void> {
+      return invoke('clear_staged_snapshot');
+    },
     async isSettingsShortcutRegistered(): Promise<boolean> {
       return invoke<boolean>('is_settings_shortcut_registered');
     },
@@ -185,13 +201,15 @@ export function createHudClient() {
     },
     async askAiPrompt(
       prompt: string,
-      source: 'chat' | 'voice' = 'chat'
+      source: 'chat' | 'voice' = 'chat',
+      stagedSnapshotId?: string
     ): Promise<void> {
       const requestId = crypto.randomUUID();
       return invoke('ask_ai_prompt', {
         requestId,
         prompt,
         source,
+        stagedSnapshotId: stagedSnapshotId ?? null,
       });
     },
     async solveDroppedFile(path: string): Promise<void> {
@@ -352,6 +370,12 @@ export function createHudClient() {
     },
     onUpdateAvailable(cb: (info: UpdateInfo) => void) {
       return listen<UpdateInfo>('hud:update-available', (e) => cb(e.payload));
+    },
+    onNotepadUpdated(cb: (text: string) => void) {
+      return listen<string>('hud:notepad-updated', (e) => cb(e.payload));
+    },
+    onSnapshotStaged(cb: (snapshot: StagedSnapshot | null) => void) {
+      return listen<StagedSnapshot | null>('hud:snapshot-staged', (e) => cb(e.payload));
     },
     onDragDrop(cb: (payload: DragDropEvent) => void) {
       return getCurrentWebview().onDragDropEvent((event) => cb(event.payload));

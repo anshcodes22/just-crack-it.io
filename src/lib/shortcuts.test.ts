@@ -73,6 +73,27 @@ describe('custom shortcuts helpers', () => {
     ).toBe(true);
     expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_input)).toBe('Ctrl+Shift+T');
     expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_focus)).toBe('Ctrl+Shift+C');
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_new)).toBe('Ctrl+Shift+N');
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.notepad)).toBe('Ctrl+Alt+N');
+
+    expect(
+      matchesAccelerator(
+        { key: 'ArrowLeft', code: 'ArrowLeft', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        'CommandOrControl+Shift+Left'
+      )
+    ).toBe(true);
+    expect(
+      matchesAccelerator(
+        { key: 'ArrowRight', code: 'ArrowRight', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        'CommandOrControl+Shift+Right'
+      )
+    ).toBe(true);
+    expect(
+      matchesAccelerator(
+        { key: 'N', code: 'KeyN', ctrlKey: true, metaKey: false, altKey: true, shiftKey: false },
+        DEFAULT_SHORTCUTS.notepad
+      )
+    ).toBe(true);
 
     expect(resolveShortcut({ snap: 'Alt+S' }, 'snap')).toBe('Alt+S');
     expect(resolveShortcut({}, 'snap')).toBe(DEFAULT_SHORTCUTS.snap);

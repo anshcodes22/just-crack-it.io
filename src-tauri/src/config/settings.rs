@@ -94,8 +94,10 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
         ("mic_toggle", "Alt+R"),
         ("chat_focus", "CommandOrControl+Shift+C"),
         ("chat_input", "CommandOrControl+Shift+T"),
+        ("chat_new", "CommandOrControl+Shift+N"),
         ("chat_prev", "CommandOrControl+Shift+Comma"),
         ("chat_next", "CommandOrControl+Shift+Period"),
+        ("notepad", "CommandOrControl+Alt+N"),
         ("settings", "CommandOrControl+Comma"),
         ("panic", "CommandOrControl+Alt+Q"),
     ]

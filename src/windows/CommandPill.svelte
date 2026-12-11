@@ -11,6 +11,7 @@
     MicOff,
     MousePointerClick,
     Settings,
+    StickyNote,
     X,
   } from 'lucide-svelte';
   import DropdownMenu from '../components/DropdownMenu.svelte';
@@ -36,6 +37,7 @@
     onSelectSkill: (skillId: string) => void;
     onSelectLanguage: (langId: string) => void;
     onToggleAnswer: () => void;
+    onToggleNotepad?: () => void;
     onToggleClickThrough: () => void;
     onOpenSettings: () => void;
     onHideAll: () => void;
@@ -60,6 +62,7 @@
     onSelectSkill,
     onSelectLanguage,
     onToggleAnswer,
+    onToggleNotepad,
     onToggleClickThrough,
     onOpenSettings,
     onHideAll,
@@ -297,6 +300,20 @@
       >
         <MessageSquare class="w-3.5 h-3.5" />
       </button>
+
+      {#if onToggleNotepad}
+        <button
+          type="button"
+          onclick={() => {
+            collapseAllMenus();
+            onToggleNotepad?.();
+          }}
+          class="rounded-lg p-1.5 text-slate-300 hover:bg-amber-500/15 hover:text-amber-200 transition-colors cursor-pointer"
+          title="Scratch Notepad — session-only notes (Ctrl+Alt+N)"
+        >
+          <StickyNote class="w-3.5 h-3.5" />
+        </button>
+      {/if}
 
       <button
         type="button"

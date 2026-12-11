@@ -17,13 +17,14 @@ use crate::platform::windows::stealth::{
     set_window_rect_no_activate, show_window_focused_synced, show_window_no_activate,
 };
 
-pub const ALL_OVERLAY_LABELS: [&str; 6] = [
+pub const ALL_OVERLAY_LABELS: [&str; 7] = [
     "pill",
     "answer",
     "snipper",
     "settings",
     "onboarding",
     "updater",
+    "notepad",
 ];
 pub const PILL_WIDTH_LOGICAL: i32 = 700;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
@@ -43,6 +44,7 @@ pub struct HudVisibilitySnapshot {
     pub snipper_open: bool,
     pub onboarding_open: bool,
     pub updater_open: bool,
+    pub notepad_open: bool,
     pub focus_unlocked: bool,
 }
 
@@ -54,8 +56,10 @@ struct CoordinatorState {
     snipper_open: bool,
     onboarding_open: bool,
     updater_open: bool,
+    notepad_open: bool,
     focus_unlocked: bool,
     settings_centered: bool,
+    notepad_centered: bool,
     pill_origin: Option<(i32, i32)>,
     pill_popover_open: bool,
     pill_banner_open: bool,
@@ -70,8 +74,10 @@ impl Default for CoordinatorState {
             snipper_open: false,
             onboarding_open: false,
             updater_open: false,
+            notepad_open: false,
             focus_unlocked: false,
             settings_centered: false,
+            notepad_centered: false,
             pill_origin: None,
             pill_popover_open: false,
             pill_banner_open: false,
@@ -113,6 +119,7 @@ impl WindowCoordinator {
                 snipper_open: false,
                 onboarding_open: false,
                 updater_open: false,
+                notepad_open: false,
                 focus_unlocked: false,
             },
             |guard| HudVisibilitySnapshot {
@@ -122,6 +129,7 @@ impl WindowCoordinator {
                 snipper_open: guard.snipper_open,
                 onboarding_open: guard.onboarding_open,
                 updater_open: guard.updater_open,
+                notepad_open: guard.notepad_open,
                 focus_unlocked: guard.focus_unlocked,
             },
         )
@@ -160,8 +168,10 @@ impl WindowCoordinator {
             if let Some(win) = app.get_webview_window(label) {
                 #[cfg(not(target_os = "windows"))]
                 let _ = win.set_focusable(true);
-                let allow_focus =
-                    label == "settings" || label == "onboarding" || label == "updater";
+                let allow_focus = label == "settings"
+                    || label == "onboarding"
+                    || label == "updater"
+                    || label == "notepad";
                 let per_win = per_window_stealth_config(label, &settings.stealth);
                 let st = apply_window_stealth_state(&win, &per_win, allow_focus)?;
                 if label == "pill" {
@@ -218,6 +228,7 @@ impl WindowCoordinator {
                 let window_focus_allowed = label == "settings"
                     || label == "onboarding"
                     || label == "updater"
+                    || label == "notepad"
                     || (label == "snipper" && snap.snipper_open)
                     || (snap.focus_unlocked && label == "answer");
                 let per_win = per_window_stealth_config(label, config);
@@ -238,7 +249,15 @@ impl WindowCoordinator {
         stealth: &StealthConfig,
         gap_px: u32,
     ) -> Result<HudVisibilitySnapshot, String> {
-        let (next_visible, has_origin, answer_open, settings_open, onboarding_open, updater_open) = {
+        let (
+            next_visible,
+            has_origin,
+            answer_open,
+            settings_open,
+            onboarding_open,
+            updater_open,
+            notepad_open,
+        ) = {
             let mut guard = self
                 .state
                 .lock()
@@ -249,8 +268,10 @@ impl WindowCoordinator {
                 guard.snipper_open = false;
                 guard.focus_unlocked = false;
             } else {
-                guard.focus_unlocked =
-                    guard.settings_open || guard.onboarding_open || guard.updater_open;
+                guard.focus_unlocked = guard.settings_open
+                    || guard.onboarding_open
+                    || guard.updater_open
+                    || guard.notepad_open;
             }
             (
                 next,
@@ -259,6 +280,7 @@ impl WindowCoordinator {
                 guard.settings_open,
                 guard.onboarding_open,
                 guard.updater_open,
+                guard.notepad_open,
             )
         };
 
@@ -298,6 +320,10 @@ impl WindowCoordinator {
             if updater_open && let Some(updater_win) = app.get_webview_window("updater") {
                 set_focus_unlock_flag(true);
                 show_focused_window(&updater_win, stealth)?;
+            }
+            if notepad_open && let Some(notepad_win) = app.get_webview_window("notepad") {
+                set_focus_unlock_flag(true);
+                show_focused_window(&notepad_win, stealth)?;
             }
         }
 
@@ -341,6 +367,7 @@ impl WindowCoordinator {
             guard.snipper_open = false;
             guard.onboarding_open = false;
             guard.updater_open = false;
+            guard.notepad_open = false;
             guard.focus_unlocked = false;
             guard.pill_popover_open = false;
             guard.pill_banner_open = false;
@@ -586,7 +613,8 @@ impl WindowCoordinator {
             guard.focus_unlocked = guard.settings_open
                 || guard.onboarding_open
                 || guard.snipper_open
-                || guard.updater_open;
+                || guard.updater_open
+                || guard.notepad_open;
             set_focus_unlock_flag(guard.focus_unlocked);
         }
         self.emit_visibility(app);
@@ -660,6 +688,19 @@ impl WindowCoordinator {
         if visible {
             if label == "onboarding" || label == "updater" {
                 let _ = win.center();
+            } else if label == "notepad" {
+                let should_center = self
+                    .state
+                    .lock()
+                    .map(|mut g| {
+                        let first = !g.notepad_centered;
+                        g.notepad_centered = true;
+                        first
+                    })
+                    .unwrap_or(false);
+                if should_center {
+                    let _ = win.center();
+                }
             } else if label == "settings" {
                 let should_center = self
                     .state
@@ -694,6 +735,7 @@ impl WindowCoordinator {
                 "snipper" => guard.snipper_open = visible,
                 "onboarding" => guard.onboarding_open = visible,
                 "updater" => guard.updater_open = visible,
+                "notepad" => guard.notepad_open = visible,
                 _ => {}
             }
             if visible {
@@ -703,6 +745,7 @@ impl WindowCoordinator {
                 || guard.onboarding_open
                 || guard.snipper_open
                 || guard.updater_open
+                || guard.notepad_open
                 || (visible && focus);
             set_focus_unlock_flag(guard.focus_unlocked);
         }

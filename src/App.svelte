@@ -23,6 +23,7 @@
     HudWindowLabel,
     LogEntry,
     ModelDownloadProgress,
+    StagedSnapshot,
     StealthStatus,
     StreamDelta,
     TranscriptLine,
@@ -38,6 +39,7 @@
   import SettingsDrawer from './windows/SettingsDrawer.svelte';
   import Onboarding from './windows/Onboarding.svelte';
   import UpdatePrompt from './windows/UpdatePrompt.svelte';
+  import NotepadWindow from './windows/NotepadWindow.svelte';
 
   function resolveSurface(): HudWindowLabel {
     try {
@@ -47,7 +49,8 @@
         label === 'snipper' ||
         label === 'settings' ||
         label === 'onboarding' ||
-        label === 'updater'
+        label === 'updater' ||
+        label === 'notepad'
       ) {
         return label;
       }
@@ -58,7 +61,8 @@
         hash === 'snipper' ||
         hash === 'settings' ||
         hash === 'onboarding' ||
-        hash === 'updater'
+        hash === 'updater' ||
+        hash === 'notepad'
       ) {
         return hash;
       }
@@ -121,6 +125,8 @@
   let updatingApp = $state(false);
   let updateStatusMessage = $state<string | null>(null);
   let updateErrorMessage = $state<string | null>(null);
+  let notepadText = $state('');
+  let stagedSnapshot = $state<StagedSnapshot | null>(null);
   let dropFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let bootLoaded = $state(false);
   let voiceRuntimeError = $state<string | null>(null);
@@ -164,7 +170,7 @@
     void hud.selectChatSession(sessionId).catch(() => {});
   }
 
-  function isGloballyRegistered(actionId: 'snap' | 'snip' | 'visibility' | 'click_through' | 'mic_toggle' | 'chat_focus' | 'chat_input' | 'chat_prev' | 'chat_next' | 'settings' | 'panic'): boolean {
+  function isGloballyRegistered(actionId: 'snap' | 'snip' | 'visibility' | 'click_through' | 'mic_toggle' | 'chat_focus' | 'chat_input' | 'chat_new' | 'chat_prev' | 'chat_next' | 'notepad' | 'settings' | 'panic'): boolean {
     if (actionId in registeredShortcuts) {
       return Boolean(registeredShortcuts[actionId]);
     }
@@ -174,12 +180,20 @@
     return false;
   }
 
+  function isEditableElement(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    const tag = target.tagName.toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || target.getAttribute('contenteditable') !== null;
+  }
+
   function handleWindowKeydown(e: KeyboardEvent) {
     if (e.isComposing) return;
     if (document.querySelector('[data-shortcut-capturing="true"]')) return;
 
     const prevAccel = resolveShortcut(settings.shortcuts, 'chat_prev');
     const nextAccel = resolveShortcut(settings.shortcuts, 'chat_next');
+    const newChatAccel = resolveShortcut(settings.shortcuts, 'chat_new');
+    const notepadAccel = resolveShortcut(settings.shortcuts, 'notepad');
     const settingsAccel = resolveShortcut(settings.shortcuts, 'settings');
     const chatToggleAccel = resolveShortcut(settings.shortcuts, 'chat_focus');
     const chatInputAccel = resolveShortcut(settings.shortcuts, 'chat_input');
@@ -190,11 +204,14 @@
     const micAccel = resolveShortcut(settings.shortcuts, 'mic_toggle');
     const panicAccel = resolveShortcut(settings.shortcuts, 'panic');
 
+    const isArrowKey = e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.code === 'ArrowLeft' || e.code === 'ArrowRight';
     const chatSwitchDir = matchesAccelerator(e, prevAccel)
       ? -1
       : matchesAccelerator(e, nextAccel)
         ? 1
-        : matchChatSwitchShortcut(e);
+        : !(isArrowKey && isEditableElement(e.target))
+          ? matchChatSwitchShortcut(e)
+          : 0;
     if (chatSwitchDir !== 0) {
       const globalRegistered =
         chatSwitchDir < 0 ? isGloballyRegistered('chat_prev') : isGloballyRegistered('chat_next');
@@ -211,6 +228,8 @@
     const shortcutHandlers: [Parameters<typeof isGloballyRegistered>[0], string, () => void][] = [
       ['chat_focus', chatToggleAccel, () => void hud.toggleAnswerDeck().then((open) => (answerOpen = open))],
       ['chat_input', chatInputAccel, () => void hud.focusChatInput()],
+      ['chat_new', newChatAccel, () => void hud.createChatSession()],
+      ['notepad', notepadAccel, () => void hud.toggleNotepad()],
       ['settings', settingsAccel, () => void hud.toggleSettings()],
       ['snap', snapAccel, () => void handleSnapAction()],
       ['snip', snipAccel, () => void handleSnipAction()],
@@ -350,8 +369,12 @@
   }
 
   async function handleAskAiPrompt(prompt: string, source: 'chat' | 'voice') {
+    const snapId = source === 'chat' ? stagedSnapshot?.id : undefined;
+    if (snapId) {
+      stagedSnapshot = null;
+    }
     try {
-      await hud.askAiPrompt(prompt, source);
+      await hud.askAiPrompt(prompt, source, snapId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       showDropFeedback(msg);
@@ -503,6 +526,8 @@
         activeIndex = 0;
         dropFeedback = null;
         voiceRuntimeError = null;
+        stagedSnapshot = null;
+        notepadText = '';
         panicWipeTick += 1;
       }),
       hud.onCollapsePopovers(() => {
@@ -518,6 +543,12 @@
         pendingUpdate = info;
         updateErrorMessage = null;
         updateStatusMessage = null;
+      }),
+      hud.onNotepadUpdated((nextText) => {
+        notepadText = nextText;
+      }),
+      hud.onSnapshotStaged((nextSnapshot) => {
+        stagedSnapshot = nextSnapshot;
       }),
       hud.onTyperState((payload) => {
         if (payload.state === 'done' || payload.state === 'cancelled') {
@@ -583,6 +614,12 @@
         if (surface === 'settings') {
           profile = await hud.getCandidateProfile();
           appLogs = await hud.getAppLogs();
+        }
+        if (surface === 'answer') {
+          stagedSnapshot = await hud.getStagedSnapshot().catch(() => null);
+        }
+        if (surface === 'notepad') {
+          notepadText = await hud.getNotepadText().catch(() => '');
         }
         if (surface === 'settings' || surface === 'onboarding') {
           void hud.getGitHubStats().then((stats) => {
@@ -709,6 +746,7 @@
         answerOpen = open;
       });
     }}
+    onToggleNotepad={() => void hud.toggleNotepad()}
     onToggleClickThrough={() => void hud.toggleClickThrough()}
     onOpenSettings={() => void hud.toggleSettings()}
     onHideAll={() => void hud.toggleVisibility()}
@@ -723,12 +761,17 @@
     {entries}
     {activeIndex}
     {liveTranscript}
+    {stagedSnapshot}
     {listening}
     {voiceBlockedReason}
     {aiBlockedReason}
     {fileDragActive}
     {dropFeedback}
     onDismissFeedback={dismissFeedback}
+    onClearStagedSnapshot={() => {
+      stagedSnapshot = null;
+      void hud.clearStagedSnapshot();
+    }}
     onSelectSession={selectChatSession}
     onCreateSession={() => void hud.createChatSession()}
     onDeleteSession={(sessionId) => void hud.deleteChatSession(sessionId)}
@@ -822,6 +865,18 @@
     onUpdateNow={() => void handleInstallUpdate()}
     onLater={() => void hud.dismissUpdatePrompt()}
     onOpenUrl={(url) => void hud.openExternalUrl(url)}
+  />
+{:else if surface === 'notepad'}
+  <NotepadWindow
+    {settings}
+    text={notepadText}
+    onChangeText={(next) => {
+      notepadText = next;
+      void hud.setNotepadText(next);
+    }}
+    onCopyText={handleCopy}
+    onClose={() => void hud.toggleNotepad(false)}
+    onInputFocusChange={(focused) => void hud.setFocusUnlock('notepad', focused)}
   />
 {:else}
   <Onboarding

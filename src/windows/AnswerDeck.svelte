@@ -27,7 +27,14 @@
   import { renderAssistantMarkdown } from '../lib/markdown';
   import { errorNeedsSettingsAction } from '../lib/readiness';
   import { stripReasoningTags } from '../lib/sanitizer';
-  import type { AnswerEntry, AppSettings, ChatSession, TranscriptLine, TyperStatusPayload } from '../lib/types';
+  import type {
+    AnswerEntry,
+    AppSettings,
+    ChatSession,
+    StagedSnapshot,
+    TranscriptLine,
+    TyperStatusPayload,
+  } from '../lib/types';
 
   interface Props {
     settings: AppSettings;
@@ -36,6 +43,7 @@
     entries: AnswerEntry[];
     activeIndex: number;
     liveTranscript: TranscriptLine | null;
+    stagedSnapshot?: StagedSnapshot | null;
     listening?: boolean;
     voiceBlockedReason?: string | null;
     aiBlockedReason?: string | null;
@@ -45,6 +53,7 @@
     fileDragActive?: boolean;
     dropFeedback?: string | null;
     onDismissFeedback?: () => void;
+    onClearStagedSnapshot?: () => void;
     onSelectSession?: (sessionId: string) => void;
     onCreateSession?: () => void;
     onDeleteSession?: (sessionId: string) => void;
@@ -72,6 +81,7 @@
     entries,
     activeIndex,
     liveTranscript,
+    stagedSnapshot = null,
     listening = false,
     voiceBlockedReason = null,
     aiBlockedReason = null,
@@ -81,6 +91,7 @@
     fileDragActive = false,
     dropFeedback = null,
     onDismissFeedback = () => {},
+    onClearStagedSnapshot,
     onSelectSession,
     onCreateSession,
     onDeleteSession,
@@ -297,7 +308,7 @@
 
   function submitFollowUp() {
     const text = followUp.trim();
-    if (!text) return;
+    if (!text && !stagedSnapshot) return;
     if (aiBlockedReason) {
       onSubmitFollowUp(text);
       return;
@@ -358,7 +369,7 @@
               }
             }}
             class="rounded p-0.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-25 cursor-pointer"
-            title="Previous saved chat"
+            title="Previous saved chat (Ctrl+Shift+< or ←)"
           >
             <ChevronLeft class="w-3 h-3" />
           </button>
@@ -379,7 +390,7 @@
               }
             }}
             class="rounded p-0.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-25 cursor-pointer"
-            title="Next saved chat"
+            title="Next saved chat (Ctrl+Shift+> or →)"
           >
             <ChevronRight class="w-3 h-3" />
           </button>
@@ -512,7 +523,7 @@
             }
           }}
           class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 transition-colors cursor-pointer"
-          title="Start a new saved chat (previous chats remain accessible via < >)"
+          title="Start a new saved chat (Ctrl+Shift+N · previous chats remain accessible via < >)"
         >
           <Plus class="w-3 h-3" />
           <span class="hidden sm:inline">New Chat</span>
@@ -783,8 +794,44 @@
       {/if}
     </div>
 
-    <!-- Bottom Follow-Up Drawer with Voice Input & Clean Attribution -->
+    <!-- Bottom Follow-Up Drawer with Staged Snapshot Preview, Voice Input & Clean Attribution -->
     <div class="px-3 py-2 border-t border-white/10 bg-black/30 shrink-0 space-y-1.5">
+      {#if stagedSnapshot}
+        <div
+          data-staged-snapshot={stagedSnapshot.id}
+          class="flex items-center justify-between gap-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1.5"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img
+              src={stagedSnapshot.dataUrl}
+              alt="Captured snapshot preview"
+              class="h-10 w-16 shrink-0 rounded-lg object-cover border border-white/15 bg-black/40"
+            />
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-200">
+                <span>{stagedSnapshot.source === 'snip' ? 'Region Snip Attached' : 'Screen Snapshot Attached'}</span>
+                <span class="font-mono text-[10px] text-slate-400">
+                  {stagedSnapshot.width}×{stagedSnapshot.height}
+                </span>
+              </div>
+              <div class="text-[10px] text-slate-300 truncate">
+                {stagedSnapshot.ocrPreview?.trim()
+                  ? stagedSnapshot.ocrPreview.trim()
+                  : 'Type what you want to ask below, or press Enter to solve'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick={() => onClearStagedSnapshot?.()}
+            class="shrink-0 rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            title="Remove attached snapshot"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+        </div>
+      {/if}
+
       <div class="flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-2 py-1 focus-within:border-emerald-400/50 transition-colors">
         <button
           type="button"
@@ -817,16 +864,18 @@
           onblur={() => onInputFocusChange(false)}
           placeholder={aiBlockedReason
             ? 'AI API key not set — configure in Settings...'
-            : listening
-              ? 'Listening... speak or type follow-up in this session...'
-              : 'Ask follow-up in same session (text or mic)...'}
+            : stagedSnapshot
+              ? 'Ask a question about this snapshot (or press Enter to solve)...'
+              : listening
+                ? 'Listening... speak or type follow-up in this session...'
+                : 'Ask follow-up in same session (text or mic)...'}
           class="flex-1 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none select-text"
         />
 
         <button
           type="button"
           aria-disabled={Boolean(aiBlockedReason)}
-          disabled={!followUp.trim()}
+          disabled={!followUp.trim() && !stagedSnapshot}
           onclick={submitFollowUp}
           class="rounded-lg p-1.5 transition-colors disabled:opacity-30 {aiBlockedReason
             ? 'bg-rose-500/15 text-rose-200 opacity-60 cursor-not-allowed'

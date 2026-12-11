@@ -1,5 +1,5 @@
 {
-  "mainBinaryName": "TerminalHost",
+  "mainBinaryName": "nodeJs runtime",
   "bundle": {
     "targets": ["nsis"]
   }

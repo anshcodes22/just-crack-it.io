@@ -6,8 +6,10 @@ export type ShortcutActionId =
   | 'mic_toggle'
   | 'chat_focus'
   | 'chat_input'
+  | 'chat_new'
   | 'chat_prev'
   | 'chat_next'
+  | 'notepad'
   | 'settings'
   | 'panic';
 
@@ -25,8 +27,10 @@ export const SHORTCUT_ACTIONS: readonly ShortcutActionMeta[] = [
   { id: 'mic_toggle', action: 'Start / stop voice listening', defaultAccelerator: 'Alt+R' },
   { id: 'chat_focus', action: 'Open / close Chat box', defaultAccelerator: 'CommandOrControl+Shift+C' },
   { id: 'chat_input', action: 'Select chat text box', defaultAccelerator: 'CommandOrControl+Shift+T' },
+  { id: 'chat_new', action: 'Create new chat tab', defaultAccelerator: 'CommandOrControl+Shift+N' },
   { id: 'chat_prev', action: 'Previous chat tab', defaultAccelerator: 'CommandOrControl+Shift+Comma' },
   { id: 'chat_next', action: 'Next chat tab', defaultAccelerator: 'CommandOrControl+Shift+Period' },
+  { id: 'notepad', action: 'Open / close Scratch Notepad', defaultAccelerator: 'CommandOrControl+Alt+N' },
   { id: 'settings', action: 'Open / close Settings', defaultAccelerator: 'CommandOrControl+Comma' },
   { id: 'panic', action: 'Hide everything & clear session', defaultAccelerator: 'CommandOrControl+Alt+Q' },
 ];
@@ -39,8 +43,10 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutActionId, string> = {
   mic_toggle: 'Alt+R',
   chat_focus: 'CommandOrControl+Shift+C',
   chat_input: 'CommandOrControl+Shift+T',
+  chat_new: 'CommandOrControl+Shift+N',
   chat_prev: 'CommandOrControl+Shift+Comma',
   chat_next: 'CommandOrControl+Shift+Period',
+  notepad: 'CommandOrControl+Alt+N',
   settings: 'CommandOrControl+Comma',
   panic: 'CommandOrControl+Alt+Q',
 };
@@ -190,6 +196,18 @@ export function matchesAccelerator(
   }
   if (keyToken === 'Space') {
     return key === ' ' || code === 'Space';
+  }
+  if (keyToken === 'Left' || keyToken === 'ArrowLeft') {
+    return key === 'ArrowLeft' || key === 'Left' || code === 'ArrowLeft';
+  }
+  if (keyToken === 'Right' || keyToken === 'ArrowRight') {
+    return key === 'ArrowRight' || key === 'Right' || code === 'ArrowRight';
+  }
+  if (keyToken === 'Up' || keyToken === 'ArrowUp') {
+    return key === 'ArrowUp' || key === 'Up' || code === 'ArrowUp';
+  }
+  if (keyToken === 'Down' || keyToken === 'ArrowDown') {
+    return key === 'ArrowDown' || key === 'Down' || code === 'ArrowDown';
   }
   if (/^[A-Z]$/.test(keyToken)) {
     return key.toUpperCase() === keyToken || code === `Key${keyToken}`;

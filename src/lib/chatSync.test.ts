@@ -170,6 +170,30 @@ describe('chatSync cold-start & streaming resilience', () => {
       })
     ).toBe(-1);
 
+    expect(
+      matchChatSwitchShortcut({
+        isComposing: false,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: true,
+        altKey: false,
+        key: 'ArrowLeft',
+        code: 'ArrowLeft',
+      })
+    ).toBe(-1);
+
+    expect(
+      matchChatSwitchShortcut({
+        isComposing: false,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: true,
+        altKey: false,
+        key: 'ArrowRight',
+        code: 'ArrowRight',
+      })
+    ).toBe(1);
+
     // Non-shifted Ctrl+, should not match chat switching (reserved for Settings).
     expect(
       matchChatSwitchShortcut({

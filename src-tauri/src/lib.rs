@@ -10,6 +10,8 @@ pub mod window_coordinator;
 
 use ai::providers::verify_provider_api_key;
 use ai::router::{StreamDelta, ai_routes_readiness_error};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use config::chats::{ChatSession, ChatStore, StoredAnswerEntry, load_chats, now_ms, save_chats};
 use config::secrets;
 use config::settings::{AppSettings, LlmProviderId, WhisperModelId, load_settings, save_settings};
@@ -40,10 +42,31 @@ use platform::linux::typer::LinuxKeyTyper;
 #[cfg(target_os = "windows")]
 use platform::windows::typer::WindowsKeyTyper;
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedSnapshotPayload {
+    pub id: String,
+    pub source: String,
+    pub width: u32,
+    pub height: u32,
+    pub data_url: String,
+    pub ocr_preview: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingSnapshot {
+    pub payload: StagedSnapshotPayload,
+    pub base_prompt: String,
+    pub ocr_elapsed_ms: Option<u64>,
+    pub image_jpeg: Option<Vec<u8>>,
+}
+
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub profile: Mutex<CandidateProfile>,
     pub chats: Mutex<ChatStore>,
+    pub notepad_text: Mutex<String>,
+    pub staged_snapshot: Mutex<Option<PendingSnapshot>>,
     pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
     pub available_update: Mutex<Option<UpdateInfo>>,
     pub coordinator: WindowCoordinator,
@@ -498,6 +521,14 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
         let _ = save_chats(app, &chats);
         let _ = app.emit("hud:chats-updated", &*chats);
     }
+    if let Ok(mut notepad) = state.notepad_text.lock() {
+        notepad.clear();
+        let _ = app.emit("hud:notepad-updated", "");
+    }
+    if let Ok(mut staged) = state.staged_snapshot.lock() {
+        *staged = None;
+        let _ = app.emit("hud:snapshot-staged", Option::<StagedSnapshotPayload>::None);
+    }
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     state.typer.cancel();
     state.coordinator.panic_wipe(app)
@@ -590,9 +621,6 @@ fn focus_chat_input(app: AppHandle, state: State<AppState>) -> Result<(), String
 #[tauri::command]
 fn open_snipper(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
-        return Err(err);
-    }
     state.coordinator.open_snipper(&app, &settings.stealth)
 }
 
@@ -649,6 +677,75 @@ fn toggle_settings_window(
     open: Option<bool>,
 ) -> Result<(), String> {
     toggle_settings_surface(&app, &state, open)
+}
+
+fn toggle_notepad_surface(
+    app: &AppHandle,
+    state: &AppState,
+    open: Option<bool>,
+) -> Result<bool, String> {
+    let snap = state.coordinator.snapshot();
+    let actually_visible = state.coordinator.is_window_actually_visible(app, "notepad");
+    let currently_open = snap.hud_visible && snap.notepad_open && actually_visible;
+    let next_open = open.unwrap_or(!currently_open);
+    let stealth = state
+        .settings
+        .lock()
+        .map(|s| s.stealth.clone())
+        .unwrap_or_default();
+    state
+        .coordinator
+        .set_window_visible(app, "notepad", next_open, next_open, &stealth)?;
+    Ok(next_open)
+}
+
+#[tauri::command]
+fn toggle_notepad_window(
+    app: AppHandle,
+    state: State<AppState>,
+    open: Option<bool>,
+) -> Result<bool, String> {
+    toggle_notepad_surface(&app, &state, open)
+}
+
+#[tauri::command]
+fn get_notepad_text(state: State<AppState>) -> String {
+    state
+        .notepad_text
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_notepad_text(app: AppHandle, state: State<AppState>, text: String) -> Result<(), String> {
+    {
+        let mut guard = state
+            .notepad_text
+            .lock()
+            .map_err(|_| "notepad lock poisoned".to_string())?;
+        *guard = text.clone();
+    }
+    let _ = app.emit("hud:notepad-updated", &text);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_staged_snapshot(state: State<AppState>) -> Option<StagedSnapshotPayload> {
+    state
+        .staged_snapshot
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|p| p.payload.clone()))
+}
+
+#[tauri::command]
+fn clear_staged_snapshot(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    if let Ok(mut guard) = state.staged_snapshot.lock() {
+        *guard = None;
+    }
+    let _ = app.emit_to("answer", "hud:snapshot-staged", Option::<StagedSnapshotPayload>::None);
+    Ok(())
 }
 
 #[tauri::command]
@@ -768,8 +865,28 @@ fn step_chat_session_and_emit(app: &AppHandle, state: &AppState, delta: isize) {
         None
     };
     if let Some(snap) = snapshot {
+        let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
+        let _ = state.coordinator.open_answer_deck(app, gap);
         let _ = app.emit("hud:chats-updated", &snap);
     }
+}
+
+fn create_chat_session_and_open(app: &AppHandle, state: &AppState) -> Result<ChatStore, String> {
+    let snapshot = {
+        let mut guard = state
+            .chats
+            .lock()
+            .map_err(|_| "chats lock poisoned".to_string())?;
+        guard.create_session();
+        save_chats(app, &guard)?;
+        sync_active_chat_history(state, &guard);
+        guard.clone()
+    };
+    let gap = state.settings.lock().map(|s| s.window_gap_px).unwrap_or(14);
+    let _ = state.coordinator.open_answer_deck(app, gap);
+    let _ = app.emit("hud:chats-updated", &snapshot);
+    info!(session_id = %snapshot.active_session_id, "created new chat session");
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1094,7 +1211,13 @@ async fn capture_and_solve(
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
-    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
+    let has_custom_prompt = custom_prompt
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|p| !p.is_empty());
+    let stage_only = !skip_if_unchanged && !has_custom_prompt;
+
+    if !stage_only && let Some(err) = ai_routes_readiness_error(&settings.routes) {
         return Err(err);
     }
     let (scale, origin_override) = if rect.is_some() {
@@ -1120,13 +1243,50 @@ async fn capture_and_solve(
     };
 
     let panic_gen = state.panic_generation.load(Ordering::Acquire);
+    let source_kind = if rect.is_some() { "snip" } else { "screen" };
+
+    if stage_only {
+        let pipeline = Arc::clone(&state.pipeline);
+        let settings_for_cap = settings.clone();
+        let staged = tokio::task::spawn_blocking(move || {
+            pipeline.capture_screen_for_staging(scale, rect, origin_override, &settings_for_cap)
+        })
+        .await
+        .map_err(|e| format!("capture worker panicked: {e}"))
+        .and_then(|r| r)?;
+
+        if state.panic_generation.load(Ordering::Acquire) != panic_gen {
+            return Err("Cancelled by panic wipe".to_string());
+        }
+
+        let snapshot_id = format!("snap-{}", now_ms());
+        let payload = StagedSnapshotPayload {
+            id: snapshot_id,
+            source: source_kind.to_string(),
+            width: staged.width,
+            height: staged.height,
+            data_url: format!("data:image/jpeg;base64,{}", BASE64.encode(&staged.preview_jpeg)),
+            ocr_preview: staged.summary.ocr_preview.clone(),
+        };
+        if let Ok(mut guard) = state.staged_snapshot.lock() {
+            *guard = Some(PendingSnapshot {
+                payload: payload.clone(),
+                base_prompt: staged.base_prompt,
+                ocr_elapsed_ms: staged.summary.ocr_elapsed_ms,
+                image_jpeg: staged.image_jpeg,
+            });
+        }
+        let _ = focus_chat_input_surface(&app, &state);
+        let _ = app.emit_to("answer", "hud:snapshot-staged", Some(&payload));
+        return Ok(staged.summary);
+    }
+
     let target_session_id = state
         .chats
         .lock()
         .map(|c| c.active_session_id.clone())
         .unwrap_or_default();
 
-    let source_kind = if rect.is_some() { "snip" } else { "screen" };
     if !skip_if_unchanged {
         let initial_preview = if rect.is_some() {
             "Capturing selected region and analyzing..."
@@ -1212,16 +1372,71 @@ async fn ask_ai_prompt(
     request_id: String,
     prompt: String,
     source: Option<String>,
+    staged_snapshot_id: Option<String>,
 ) -> Result<(), String> {
     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
     if let Some(err) = ai_routes_readiness_error(&settings.routes) {
         return Err(err);
     }
+
+    let pending = if let Some(target_id) = staged_snapshot_id {
+        let taken = state
+            .staged_snapshot
+            .lock()
+            .ok()
+            .and_then(|mut guard| {
+                if guard.as_ref().is_some_and(|p| p.payload.id == target_id) {
+                    guard.take()
+                } else {
+                    None
+                }
+            });
+        let _ = app.emit_to("answer", "hud:snapshot-staged", Option::<StagedSnapshotPayload>::None);
+        taken
+    } else {
+        None
+    };
+
     let target_session_id = state
         .chats
         .lock()
         .map(|c| c.active_session_id.clone())
         .unwrap_or_default();
+
+    if let Some(snap) = pending {
+        let user_prompt = prompt.trim();
+        let preview_prompt = if user_prompt.is_empty() {
+            if !snap.payload.ocr_preview.trim().is_empty() {
+                snap.payload.ocr_preview.clone()
+            } else if snap.payload.source == "snip" {
+                "Analyze snipped region".to_string()
+            } else {
+                "Analyze captured screen".to_string()
+            }
+        } else {
+            user_prompt.to_string()
+        };
+        let final_prompt = if user_prompt.is_empty() {
+            snap.base_prompt
+        } else {
+            format!("{user_prompt}\n\n{}", snap.base_prompt)
+        };
+        return dispatch_answer_prompt(
+            &app,
+            &state,
+            StreamDispatchRequest {
+                session_id: target_session_id,
+                request_id,
+                preview_prompt,
+                prompt: final_prompt,
+                source: snap.payload.source,
+                ocr_elapsed_ms: snap.ocr_elapsed_ms,
+                image_jpeg: snap.image_jpeg,
+            },
+        )
+        .await;
+    }
+
     dispatch_answer_prompt(
         &app,
         &state,
@@ -1802,14 +2017,10 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                 }
                 "snip" => {
                     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-                    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
-                        let _ = app_handle.emit_to("pill", "hud:feature-error", &err);
-                    } else {
-                        let _ = state
-                            .coordinator
-                            .open_snipper(app_handle, &settings.stealth);
-                        let _ = app_handle.emit("hud:shortcut-snip", ());
-                    }
+                    let _ = state
+                        .coordinator
+                        .open_snipper(app_handle, &settings.stealth);
+                    let _ = app_handle.emit("hud:shortcut-snip", ());
                 }
                 "mic_toggle" => {
                     let _ = app_handle.emit("hud:shortcut-mic", ());
@@ -1820,11 +2031,17 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                 "chat_input" => {
                     let _ = focus_chat_input_surface(app_handle, &state);
                 }
+                "chat_new" => {
+                    let _ = create_chat_session_and_open(app_handle, &state);
+                }
                 "chat_prev" => {
                     step_chat_session_and_emit(app_handle, &state, -1);
                 }
                 "chat_next" => {
                     step_chat_session_and_emit(app_handle, &state, 1);
+                }
+                "notepad" => {
+                    let _ = toggle_notepad_surface(app_handle, &state, None);
                 }
                 "settings" => {
                     let _ = toggle_settings_surface(app_handle, &state, None);
@@ -1909,6 +2126,8 @@ pub fn run() {
                 settings: Mutex::new(loaded),
                 profile: Mutex::new(profile),
                 chats: Mutex::new(chats),
+                notepad_text: Mutex::new(String::new()),
+                staged_snapshot: Mutex::new(None),
                 github_stats_cache: Mutex::new(None),
                 available_update: Mutex::new(None),
                 coordinator,
@@ -1963,7 +2182,7 @@ pub fn run() {
                 let label = window.label();
                 if matches!(
                     label,
-                    "settings" | "answer" | "snipper" | "onboarding" | "updater"
+                    "settings" | "answer" | "snipper" | "onboarding" | "updater" | "notepad"
                 ) {
                     api.prevent_close();
                     let app = window.app_handle();
@@ -2002,6 +2221,11 @@ pub fn run() {
             open_snipper,
             close_snipper,
             toggle_settings_window,
+            toggle_notepad_window,
+            get_notepad_text,
+            set_notepad_text,
+            get_staged_snapshot,
+            clear_staged_snapshot,
             is_settings_shortcut_registered,
             get_chat_switch_shortcuts_registered,
             get_registered_shortcuts_status,

@@ -109,6 +109,16 @@ pub struct CaptureSummary {
     pub ocr_preview: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct StagedCapture {
+    pub summary: CaptureSummary,
+    pub base_prompt: String,
+    pub image_jpeg: Option<Vec<u8>>,
+    pub preview_jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub struct PipelineRuntime {
     pub http_client: reqwest::Client,
     pub download_client: reqwest::Client,
@@ -493,49 +503,59 @@ impl PipelineRuntime {
         settings: &AppSettings,
         skip_if_unchanged: bool,
     ) -> Result<(CaptureSummary, String, Option<Vec<u8>>), String> {
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let frame = grab_screen_frame(scale_factor, rect, origin_override)?;
+        let hash = frame_fingerprint(&frame.rgba);
+
+        if skip_if_unchanged
+            && let Ok(guard) = self.last_watch_hash.lock()
+            && guard.as_ref() == Some(&hash)
         {
-            #[cfg(target_os = "windows")]
-            let frame = WindowsScreenGrabber::with_scale_and_origin(scale_factor, origin_override)
-                .capture_screen(rect)?;
-            #[cfg(target_os = "linux")]
-            let frame = LinuxScreenGrabber::with_scale_and_origin(scale_factor, origin_override)
-                .capture_screen(rect)?;
-            let hash = frame_fingerprint(&frame.rgba);
-
-            if skip_if_unchanged
-                && let Ok(guard) = self.last_watch_hash.lock()
-                && guard.as_ref() == Some(&hash)
-            {
-                return Ok((
-                    CaptureSummary {
-                        skipped_unchanged: true,
-                        used_ocr_fast_path: false,
-                        ocr_elapsed_ms: None,
-                        ocr_preview: String::new(),
-                    },
-                    String::new(),
-                    None,
-                ));
-            }
-            if let Ok(mut guard) = self.last_watch_hash.lock() {
-                *guard = Some(hash);
-            }
-
-            analyze_captured_frame(&frame, settings, "captured screen")
+            return Ok((
+                CaptureSummary {
+                    skipped_unchanged: true,
+                    used_ocr_fast_path: false,
+                    ocr_elapsed_ms: None,
+                    ocr_preview: String::new(),
+                },
+                String::new(),
+                None,
+            ));
+        }
+        if let Ok(mut guard) = self.last_watch_hash.lock() {
+            *guard = Some(hash);
         }
 
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-        {
-            let _ = (
-                scale_factor,
-                rect,
-                origin_override,
-                settings,
-                skip_if_unchanged,
-            );
-            Err("Screen capture is supported on Windows and Linux.".to_string())
+        analyze_captured_frame(&frame, settings, "captured screen")
+    }
+
+    pub fn capture_screen_for_staging(
+        &self,
+        scale_factor: f64,
+        rect: Option<CaptureRect>,
+        origin_override: Option<(i32, i32)>,
+        settings: &AppSettings,
+    ) -> Result<StagedCapture, String> {
+        let frame = grab_screen_frame(scale_factor, rect, origin_override)?;
+        let hash = frame_fingerprint(&frame.rgba);
+        if let Ok(mut guard) = self.last_watch_hash.lock() {
+            *guard = Some(hash);
         }
+        let width = frame.width;
+        let height = frame.height;
+        let (summary, base_prompt, image_jpeg) =
+            analyze_captured_frame(&frame, settings, "captured screen")?;
+        let preview_jpeg = match &image_jpeg {
+            Some(bytes) => bytes.clone(),
+            None => encode_frame_jpeg(&frame, 800, 76)?,
+        };
+        Ok(StagedCapture {
+            summary,
+            base_prompt,
+            image_jpeg,
+            preview_jpeg,
+            width,
+            height,
+        })
     }
 
     /// Reads an OS-dropped image or text file and converts it into a structured AI prompt payload.
@@ -607,6 +627,28 @@ impl PipelineRuntime {
                 })
             }
         }
+    }
+}
+
+fn grab_screen_frame(
+    scale_factor: f64,
+    rect: Option<CaptureRect>,
+    origin_override: Option<(i32, i32)>,
+) -> Result<CapturedFrame, String> {
+    #[cfg(target_os = "windows")]
+    {
+        WindowsScreenGrabber::with_scale_and_origin(scale_factor, origin_override)
+            .capture_screen(rect)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        LinuxScreenGrabber::with_scale_and_origin(scale_factor, origin_override)
+            .capture_screen(rect)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (scale_factor, rect, origin_override);
+        Err("Screen capture is supported on Windows and Linux.".to_string())
     }
 }
 

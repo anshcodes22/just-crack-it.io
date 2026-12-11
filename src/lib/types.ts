@@ -1,4 +1,11 @@
-export type HudWindowLabel = 'pill' | 'answer' | 'snipper' | 'settings' | 'onboarding' | 'updater';
+export type HudWindowLabel =
+  | 'pill'
+  | 'answer'
+  | 'snipper'
+  | 'settings'
+  | 'onboarding'
+  | 'updater'
+  | 'notepad';
 
 export type AudioSourceMode = 'mic' | 'loopback' | 'dual';
 
@@ -38,7 +45,17 @@ export interface HudVisibilitySnapshot {
   snipperOpen: boolean;
   onboardingOpen: boolean;
   updaterOpen?: boolean;
+  notepadOpen?: boolean;
   focusUnlocked: boolean;
+}
+
+export interface StagedSnapshot {
+  id: string;
+  source: 'screen' | 'snip';
+  width: number;
+  height: number;
+  dataUrl: string;
+  ocrPreview?: string;
 }
 
 export interface PlatformInfo {

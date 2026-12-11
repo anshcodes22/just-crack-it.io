@@ -7,6 +7,7 @@ import CommandPill from '../windows/CommandPill.svelte';
 import Onboarding from '../windows/Onboarding.svelte';
 import SettingsDrawer from '../windows/SettingsDrawer.svelte';
 import UpdatePrompt from '../windows/UpdatePrompt.svelte';
+import NotepadWindow from '../windows/NotepadWindow.svelte';
 
 describe('DropdownMenu & CommandPill interactive flow', () => {
   it('can reopen dropdowns and pick options after auto-collapse signal', () => {
@@ -457,7 +458,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     expect(target.textContent).toContain('@AnshCodes');
     expect(target.textContent).toContain('CrackIt');
 
-    const prevChatBtn = target.querySelector('button[title="Previous saved chat"]') as HTMLButtonElement;
+    const prevChatBtn = target.querySelector('button[title^="Previous saved chat"]') as HTMLButtonElement;
     prevChatBtn.click();
     expect(onSelectSession).toHaveBeenCalledWith('c1');
 
@@ -1198,5 +1199,123 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
 
     unmount(instance);
     target.remove();
+  });
+
+  it('opens Scratch Notepad from toolbar, edits session text, and stages snapshot above chatbox', () => {
+    const pillTarget = document.createElement('div');
+    document.body.appendChild(pillTarget);
+    const onToggleNotepad = vi.fn();
+
+    const pill = mount(CommandPill, {
+      target: pillTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        stealth: {
+          captureExcluded: true,
+          nonActivating: true,
+          layeredStripped: true,
+          summary: 'ok',
+        },
+        listening: false,
+        answerOpen: false,
+        onSnap: vi.fn(),
+        onSnip: vi.fn(),
+        onToggleMic: vi.fn(),
+        onCycleAudioMode: vi.fn(),
+        onSelectSkill: vi.fn(),
+        onSelectLanguage: vi.fn(),
+        onToggleAnswer: vi.fn(),
+        onToggleNotepad,
+        onToggleClickThrough: vi.fn(),
+        onOpenSettings: vi.fn(),
+        onHideAll: vi.fn(),
+        onPopoverStateChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const notepadBtn = Array.from(pillTarget.querySelectorAll('button')).find((b) =>
+      b.title.includes('Scratch Notepad')
+    ) as HTMLButtonElement;
+    expect(notepadBtn).toBeDefined();
+    notepadBtn.click();
+    expect(onToggleNotepad).toHaveBeenCalledTimes(1);
+
+    unmount(pill);
+    pillTarget.remove();
+
+    const padTarget = document.createElement('div');
+    document.body.appendChild(padTarget);
+    const onChangeText = vi.fn();
+    const pad = mount(NotepadWindow, {
+      target: padTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        text: 'initial note',
+        onChangeText,
+        onCopyText: vi.fn(),
+        onClose: vi.fn(),
+        onInputFocusChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const textarea = padTarget.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.value).toBe('initial note');
+    textarea.value = 'pasted code';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(onChangeText).toHaveBeenCalledWith('pasted code');
+
+    unmount(pad);
+    padTarget.remove();
+
+    const deckTarget = document.createElement('div');
+    document.body.appendChild(deckTarget);
+    const onSubmitFollowUp = vi.fn();
+    const onClearStagedSnapshot = vi.fn();
+    const deck = mount(AnswerDeck, {
+      target: deckTarget,
+      props: {
+        settings: structuredClone(defaultSettings),
+        entries: [],
+        activeIndex: 0,
+        liveTranscript: null,
+        stagedSnapshot: {
+          id: 'snap-1',
+          source: 'screen',
+          width: 1280,
+          height: 720,
+          dataUrl: 'data:image/jpeg;base64,/9j/4AAQ',
+          ocrPreview: 'Two Sum problem',
+        },
+        onClearStagedSnapshot,
+        onChangeIndex: vi.fn(),
+        onSubmitFollowUp,
+        onSolveTranscript: vi.fn(),
+        onCopyText: vi.fn(),
+        onAutoTypeText: vi.fn(),
+        onClearHistory: vi.fn(),
+        onClose: vi.fn(),
+        onInputFocusChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    expect(deckTarget.querySelector('[data-staged-snapshot="snap-1"]')).not.toBeNull();
+    const input = deckTarget.querySelector('input[type="text"]') as HTMLInputElement;
+    input.value = 'Solve in O(n)';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    flushSync();
+    expect(onSubmitFollowUp).toHaveBeenCalledWith('Solve in O(n)');
+
+    const removeSnapBtn = Array.from(deckTarget.querySelectorAll('button')).find((b) =>
+      b.title.includes('Remove attached snapshot')
+    ) as HTMLButtonElement;
+    removeSnapBtn.click();
+    expect(onClearStagedSnapshot).toHaveBeenCalledTimes(1);
+
+    unmount(deck);
+    deckTarget.remove();
   });
 });
