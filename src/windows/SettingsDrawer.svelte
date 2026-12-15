@@ -23,11 +23,7 @@
   import DropdownMenu from '../components/DropdownMenu.svelte';
   import { clonePlain } from '../lib/clone';
   import { handleDragRegionMouseDown } from '../lib/drag';
-  import {
-    BUILTIN_SKILLS,
-    CODING_LANGUAGES,
-    PROVIDER_PRESETS,
-  } from '../lib/catalog';
+  import { PROVIDER_PRESETS } from '../lib/catalog';
   import {
     DEFAULT_SHORTCUTS,
     SHORTCUT_ACTIONS,
@@ -397,7 +393,7 @@
       {#each [
         { id: 'models', label: 'AI Models', icon: Cpu },
         { id: 'voice', label: 'Audio & Whisper', icon: Mic },
-        { id: 'skills', label: 'Skills & Profile', icon: Keyboard },
+        { id: 'skills', label: 'Prompt & Profile', icon: Keyboard },
         { id: 'stealth', label: 'Stealth & Keys', icon: ShieldCheck },
         { id: 'logs', label: 'Guide & Logs', icon: BookOpen },
         { id: 'about', label: 'About', icon: Sparkles },
@@ -857,61 +853,12 @@
         </div>
       {:else if activeTab === 'skills'}
         <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="flex items-center gap-1.5 font-medium">
-                <span>Default Answer Style</span>
-                <button type="button" onclick={() => toggleInfo('defaultSkill')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                  <Info class="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div class="text-[11px] text-slate-400">Tailors how CrackIt formats solutions</div>
+          <div class="rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2.5 space-y-1">
+            <div class="font-medium text-slate-100">Per-Chat Prompts (General by Default)</div>
+            <div class="text-[11px] text-slate-300 leading-relaxed">
+              Fixed modes and coding language locks have been removed. Each new chat answers generally by default, and you can add an optional custom prompt directly inside any chat.
             </div>
-            <DropdownMenu
-              compact={false}
-              align="right"
-              value={draft.activeSkill}
-              options={BUILTIN_SKILLS.map((s) => ({ id: s.id, label: s.name }))}
-              onSelect={(id) => {
-                const next = clonePlain(draft);
-                next.activeSkill = id;
-                commit(next);
-              }}
-            />
           </div>
-          {#if openInfoKey === 'defaultSkill'}
-            <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-              Sets the default answering style (Coding, System Design, Behavioral, Quiz, etc.). General questions always still work.
-            </p>
-          {/if}
-
-          <div class="flex items-center justify-between">
-            <div>
-              <div class="flex items-center gap-1.5 font-medium">
-                <span>Preferred Coding Language</span>
-                <button type="button" onclick={() => toggleInfo('codingLang')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
-                  <Info class="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div class="text-[11px] text-slate-400">14 languages supported</div>
-            </div>
-            <DropdownMenu
-              compact={false}
-              align="right"
-              value={draft.codingLanguage}
-              options={CODING_LANGUAGES.map((l) => ({ id: l.id, label: l.label }))}
-              onSelect={(id) => {
-                const next = clonePlain(draft);
-                next.codingLanguage = id;
-                commit(next);
-              }}
-            />
-          </div>
-          {#if openInfoKey === 'codingLang'}
-            <p class="text-[10px] text-emerald-200/90 bg-emerald-500/10 rounded-lg px-2.5 py-1.5">
-              Used when writing code solutions unless the question specifically asks for another language.
-            </p>
-          {/if}
 
           <div class="space-y-1.5 pt-1">
             <div class="flex items-center justify-between">

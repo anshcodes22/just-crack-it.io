@@ -63,6 +63,8 @@ fn default_typer_delay_secs() -> u8 {
 pub struct AppSettings {
     pub coding_language: String,
     pub active_skill: String,
+    #[serde(default)]
+    pub custom_answer_prompt: String,
     pub audio_source_mode: AudioSourceMode,
     pub stt_engine: SttEngineMode,
     pub whisper_model: WhisperModelId,
@@ -111,6 +113,7 @@ impl Default for AppSettings {
         Self {
             coding_language: "cpp".to_string(),
             active_skill: "dsa".to_string(),
+            custom_answer_prompt: String::new(),
             audio_source_mode: AudioSourceMode::Dual,
             stt_engine: SttEngineMode::LocalWhisper,
             whisper_model: WhisperModelId::SmallQ5,

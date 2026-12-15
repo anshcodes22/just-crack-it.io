@@ -38,6 +38,7 @@ export interface AppBootstrapPayload {
 export const defaultSettings: AppSettings = {
   codingLanguage: 'cpp',
   activeSkill: 'dsa',
+  customAnswerPrompt: '',
   audioSourceMode: 'dual',
   sttEngine: 'local_whisper',
   whisperModel: 'small.q5_0',
@@ -174,8 +175,11 @@ export function createHudClient() {
     async stopListening(): Promise<void> {
       return invoke('stop_listening');
     },
-    async createChatSession(): Promise<ChatStorePayload> {
-      return invoke<ChatStorePayload>('create_chat_session');
+    async createChatSession(prompt?: string): Promise<ChatStorePayload> {
+      return invoke<ChatStorePayload>('create_chat_session', { prompt: prompt ?? null });
+    },
+    async setChatPrompt(sessionId: string, prompt: string): Promise<ChatStorePayload> {
+      return invoke<ChatStorePayload>('set_chat_prompt', { sessionId, prompt });
     },
     async selectChatSession(sessionId: string): Promise<ChatStorePayload> {
       return invoke<ChatStorePayload>('select_chat_session', { sessionId });

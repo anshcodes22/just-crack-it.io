@@ -122,7 +122,6 @@
   let liveTranscript = $state<TranscriptLine | null>(null);
   let fileDragActive = $state(false);
   let dropFeedback = $state<string | null>(null);
-  let collapsePopoversTick = $state(0);
   let registeredShortcuts = $state<Record<string, boolean>>({});
   let globalSettingsHotkeyRegistered = $state(false);
   let globalChatPrevHotkeyRegistered = $state(false);
@@ -332,7 +331,7 @@
       activeChatId,
       activeIndex,
       delta,
-      settings.activeSkill,
+      'general',
       !bootLoaded
     );
     chatSessions = next.sessions;
@@ -542,9 +541,6 @@
         notepadText = '';
         panicWipeTick += 1;
       }),
-      hud.onCollapsePopovers(() => {
-        collapsePopoversTick += 1;
-      }),
       hud.onShortcutsStatus((status) => {
         registeredShortcuts = status;
         globalSettingsHotkeyRegistered = Boolean(status.settings);
@@ -745,14 +741,11 @@
     {aiBlockedReason}
     {fileDragActive}
     {dropFeedback}
-    {collapsePopoversTick}
     onSnap={() => void handleSnapAction()}
     onSnip={() => void handleSnipAction()}
     onToggleMic={() => void toggleMicListening()}
     onCycleAudioMode={(mode: AudioSourceMode) =>
       void saveSettings({ ...settings, audioSourceMode: mode })}
-    onSelectSkill={(activeSkill) => void saveSettings({ ...settings, activeSkill })}
-    onSelectLanguage={(codingLanguage) => void saveSettings({ ...settings, codingLanguage })}
     onToggleAnswer={() => {
       void hud.toggleAnswerDeck().then((open) => {
         answerOpen = open;
@@ -762,7 +755,6 @@
     onToggleClickThrough={() => void hud.toggleClickThrough()}
     onOpenSettings={() => void hud.toggleSettings()}
     onHideAll={() => void hud.toggleVisibility()}
-    onPopoverStateChange={(open) => void hud.setPillPopover(open)}
     onDismissFeedback={dismissFeedback}
   />
 {:else if surface === 'answer'}
@@ -787,6 +779,7 @@
     onSelectSession={selectChatSession}
     onCreateSession={() => void hud.createChatSession()}
     onDeleteSession={(sessionId) => void hud.deleteChatSession(sessionId)}
+    onSetSessionPrompt={(sessionId, prompt) => void hud.setChatPrompt(sessionId, prompt)}
     onChangeIndex={(idx) => (activeIndex = idx)}
     onSubmitFollowUp={(prompt) => void handleAskAiPrompt(prompt, 'chat')}
     onSolveTranscript={(text) => void handleAskAiPrompt(text, 'voice')}

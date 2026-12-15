@@ -57,6 +57,7 @@
     onSelectSession?: (sessionId: string) => void;
     onCreateSession?: () => void;
     onDeleteSession?: (sessionId: string) => void;
+    onSetSessionPrompt?: (sessionId: string, prompt: string) => void;
     onChangeIndex: (index: number) => void;
     onSubmitFollowUp: (prompt: string) => void;
     onSolveTranscript: (text: string) => void;
@@ -95,6 +96,7 @@
     onSelectSession,
     onCreateSession,
     onDeleteSession,
+    onSetSessionPrompt,
     onChangeIndex,
     onSubmitFollowUp,
     onSolveTranscript,
@@ -136,6 +138,11 @@
     return idx >= 0 ? idx : Math.max(0, effectiveSessions.length - 1);
   });
   const activeChat = $derived(effectiveSessions[activeSessionIndex] ?? effectiveSessions[0]);
+  const activeChatHasPrompt = $derived(Boolean(activeChat?.systemPrompt?.trim()));
+  let promptEditorOpen = $state(false);
+  let chatPromptDraft = $state(untrack(() => activeChat?.systemPrompt ?? ''));
+  let promptSavedFeedback = $state(false);
+  let lastSessionPrompt = untrack(() => activeChat?.systemPrompt ?? '');
 
   const latestEntry = $derived(entries[activeIndex] ?? entries[entries.length - 1] ?? null);
   const renderedEntries = $derived(
@@ -161,7 +168,7 @@
         out.push({
           key: `${item.entry.id}-${bIdx}`,
           index: out.length,
-          language: block.language || settings.codingLanguage || 'code',
+          language: block.language || 'code',
           code: block.code,
           source: item.entry.source,
         });
@@ -175,14 +182,34 @@
   );
 
   $effect(() => {
+    const incomingPrompt = activeChat?.systemPrompt ?? '';
     if (activeSessionId !== lastSessionId) {
       lastSessionId = activeSessionId;
       lastSnippetCount = 0;
+      promptEditorOpen = false;
+      promptSavedFeedback = false;
+      lastSessionPrompt = incomingPrompt;
+      chatPromptDraft = incomingPrompt;
       if (typerStatus.state !== 'tap') {
         selectedSnippetIndex = 0;
       }
+    } else if (incomingPrompt !== lastSessionPrompt) {
+      lastSessionPrompt = incomingPrompt;
+      chatPromptDraft = incomingPrompt;
     }
   });
+
+  function saveChatPrompt(value: string) {
+    if (!activeChat) return;
+    const trimmed = value.trim();
+    chatPromptDraft = trimmed;
+    lastSessionPrompt = trimmed;
+    onSetSessionPrompt?.(activeChat.id, trimmed);
+    promptSavedFeedback = true;
+    setTimeout(() => {
+      promptSavedFeedback = false;
+    }, 2200);
+  }
 
   // Auto-select latest snippet and ensure sidebar reveals when new code arrives (unless user pinned Tap mode).
   $effect(() => {
@@ -513,9 +540,30 @@
 
         <button
           type="button"
+          data-chat-prompt-toggle="true"
+          onclick={() => {
+            promptEditorOpen = !promptEditorOpen;
+          }}
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-medium border transition-colors cursor-pointer {activeChatHasPrompt
+            ? 'text-emerald-200 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/30'
+            : promptEditorOpen
+              ? 'text-white bg-white/15 border-white/25'
+              : 'text-slate-300 bg-white/[0.06] hover:bg-white/10 border-white/10'}"
+          title={activeChatHasPrompt
+            ? 'Custom prompt active for this chat — click to edit or clear'
+            : 'Optional: set a custom prompt for this chat (blank = general answers)'}
+        >
+          <Sparkles class="w-3 h-3" />
+          <span>{activeChatHasPrompt ? 'Prompt' : 'General'}</span>
+        </button>
+
+        <button
+          type="button"
           onclick={() => {
             onChangeIndex(0);
             selectedSnippetIndex = 0;
+            promptEditorOpen = false;
+            chatPromptDraft = '';
             if (onCreateSession) {
               onCreateSession();
             } else {
@@ -557,6 +605,66 @@
         </button>
       </div>
     </div>
+
+    {#if promptEditorOpen}
+      <div
+        data-chat-prompt-panel="true"
+        class="px-3 py-2 border-b border-white/10 bg-black/35 space-y-1.5 shrink-0"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-medium text-slate-200">
+            Chat Prompt <span class="text-[10px] text-slate-400 font-normal">(optional · leave blank for General answers)</span>
+          </span>
+          <div class="flex items-center gap-1.5">
+            {#if promptSavedFeedback}
+              <span class="text-[10px] text-emerald-300">Saved</span>
+            {/if}
+            <button
+              type="button"
+              onclick={() => (promptEditorOpen = false)}
+              class="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              title="Close prompt editor"
+            >
+              <X class="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+        <textarea
+          rows="2"
+          data-chat-prompt-input="true"
+          bind:value={chatPromptDraft}
+          onfocus={() => onInputFocusChange(true)}
+          onblur={() => onInputFocusChange(false)}
+          placeholder="Optional: e.g. 'If DSA question answer in C++ with complexity; otherwise answer concisely for backend/general.'"
+          class="w-full rounded-lg border border-white/12 bg-black/45 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-emerald-400/50 resize-y select-text"
+        ></textarea>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-400">
+            Applies only to <span class="text-slate-200 font-medium">{activeChat?.title ?? 'this chat'}</span>
+          </span>
+          <div class="flex items-center gap-1.5">
+            {#if activeChatHasPrompt || chatPromptDraft.trim()}
+              <button
+                type="button"
+                data-chat-prompt-clear="true"
+                onclick={() => saveChatPrompt('')}
+                class="rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10px] text-slate-200 cursor-pointer"
+              >
+                Use General
+              </button>
+            {/if}
+            <button
+              type="button"
+              data-chat-prompt-save="true"
+              onclick={() => saveChatPrompt(chatPromptDraft)}
+              class="rounded-md bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/30 px-2.5 py-0.5 text-[10px] font-medium text-emerald-100 cursor-pointer"
+            >
+              Save Prompt
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     {#if fileDragActive}
       <div class="px-3 py-1.5 bg-emerald-500/15 border-b border-emerald-400/30 text-[11px] font-medium text-emerald-200 text-center shrink-0">
@@ -633,11 +741,54 @@
         class="flex-1 min-w-0 overflow-y-auto hud-scroll px-4 py-3 text-[13px] leading-relaxed select-text space-y-4"
       >
         {#if renderedEntries.length === 0}
-          <div class="h-full flex flex-col items-center justify-center text-center gap-2 text-slate-400">
-            <p class="text-xs font-medium text-slate-300">{activeChat?.title ?? 'Chat'} Ready</p>
-            <p class="text-[11px] max-w-sm text-slate-400 leading-relaxed">
-              Saved chats stay stored until you delete them. Switch chats anytime with <span class="font-mono text-slate-200">&lt; &gt;</span> or <kbd class="font-mono text-slate-200">Ctrl+Shift+&lt;</kbd> / <kbd class="font-mono text-slate-200">&gt;</kbd> — whatever chat is open receives your Screen, Snip, Voice, Drop, and Follow-up questions.
-            </p>
+          <div class="h-full flex flex-col items-center justify-center text-center gap-3 text-slate-400 px-2">
+            <div class="space-y-1">
+              <p class="text-xs font-medium text-slate-200">{activeChat?.title ?? 'Chat'} Ready</p>
+              <p class="text-[11px] max-w-md text-slate-400 leading-relaxed">
+                By default this chat answers generally like Gemini for whatever you ask. Optionally add a custom prompt below for this chat, or switch chats anytime with <span class="font-mono text-slate-200">&lt; &gt;</span>.
+              </p>
+            </div>
+            {#if !promptEditorOpen}
+              <div class="w-full max-w-md rounded-xl border border-white/10 bg-black/30 p-3 text-left space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-medium text-slate-200">
+                    Optional Chat Prompt <span class="text-[10px] text-slate-400 font-normal">({activeChatHasPrompt ? 'Custom active' : 'Blank = General'})</span>
+                  </span>
+                  {#if promptSavedFeedback}
+                    <span class="text-[10px] text-emerald-300">Saved</span>
+                  {/if}
+                </div>
+                <textarea
+                  rows="2"
+                  data-chat-prompt-input="true"
+                  bind:value={chatPromptDraft}
+                  onfocus={() => onInputFocusChange(true)}
+                  onblur={() => onInputFocusChange(false)}
+                  placeholder="Leave empty for General answers, or specify how this chat should answer..."
+                  class="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-emerald-400/50 resize-y select-text"
+                ></textarea>
+                <div class="flex items-center justify-end gap-1.5">
+                  {#if activeChatHasPrompt || chatPromptDraft.trim()}
+                    <button
+                      type="button"
+                      data-chat-prompt-clear="true"
+                      onclick={() => saveChatPrompt('')}
+                      class="rounded-md bg-white/10 hover:bg-white/20 px-2 py-1 text-[10px] text-slate-200 cursor-pointer"
+                    >
+                      Use General
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    data-chat-prompt-save="true"
+                    onclick={() => saveChatPrompt(chatPromptDraft)}
+                    class="rounded-md bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/30 px-2.5 py-1 text-[10px] font-medium text-emerald-100 cursor-pointer"
+                  >
+                    Save Prompt
+                  </button>
+                </div>
+              </div>
+            {/if}
           </div>
         {:else}
           {#each renderedEntries as item, idx (item.entry.id)}
@@ -887,7 +1038,17 @@
       </div>
 
       <div class="flex items-center justify-between px-1 text-[10px] text-slate-500">
-        <span>Active mode: <span class="text-slate-400 font-mono">{settings.activeSkill}</span></span>
+        <button
+          type="button"
+          onclick={() => (promptEditorOpen = !promptEditorOpen)}
+          class="inline-flex items-center gap-1 hover:text-slate-300 transition-colors cursor-pointer"
+          title="Edit optional prompt for this chat"
+        >
+          <span>Prompt:</span>
+          <span class="font-mono {activeChatHasPrompt ? 'text-emerald-300' : 'text-slate-400'}">
+            {activeChatHasPrompt ? 'Custom' : 'General (no prompt)'}
+          </span>
+        </button>
         <div class="flex items-center gap-2.5 pointer-events-none select-none">
           <span>@AnshCodes</span>
           <span>CrackIt</span>

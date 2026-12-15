@@ -2,15 +2,45 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-/// Returns clean system instructions for any skill without hard-blocking general questions.
+/// Maps internal language IDs to clear display names for LLM instructions while preserving custom/lowercase IDs.
+pub fn display_coding_language(coding_language: &str) -> &str {
+    match coding_language.trim() {
+        "cpp" => "C++",
+        "csharp" => "C#",
+        "javascript" => "JavaScript",
+        "typescript" => "TypeScript",
+        "python" => "Python",
+        "java" => "Java",
+        "go" => "Go",
+        "kotlin" => "Kotlin",
+        "swift" => "Swift",
+        "php" => "PHP",
+        "ruby" => "Ruby",
+        "bash" => "Bash",
+        other => other,
+    }
+}
+
+/// Substitutes `{lang}` / `{{lang}}` / `{language}` placeholders in user-authored prompt rules.
+pub fn render_prompt_template(template: &str, coding_language: &str) -> String {
+    let lang = display_coding_language(coding_language);
+    template
+        .replace("{{language}}", lang)
+        .replace("{language}", lang)
+        .replace("{{lang}}", lang)
+        .replace("{lang}", lang)
+}
+
+/// Returns clean, question-aware system instructions for any skill without hard-blocking general questions.
 pub fn builtin_skill_prompt(skill_id: &str, coding_language: &str) -> String {
-    let lang = coding_language.trim();
+    let lang = display_coding_language(coding_language);
     match skill_id {
         "dsa" => format!(
-            "You are a concise staff algorithm & software engineer copilot.\n\
-             Preferred language for coding solutions: `{lang}`.\n\
-             - If the input is a coding/DSA problem, give: (1) core intuition in 2-3 bullets, (2) optimal clean `{lang}` code with brief edge-case guards, and (3) exact Time & Space complexity.\n\
-             - If the user asks a non-coding or conceptual question, answer it directly and accurately without refusing."
+            "You are a smart, adaptive AI engineering & general copilot. First read the question carefully and classify what is being asked before choosing your format and language:\n\
+             Preferred DSA/algorithm language: `{lang}`.\n\
+             1. If the question is a DSA / LeetCode / competitive coding or algorithm problem (and does not ask for another language): answer in `{lang}` with (a) core intuition in 2-3 concise bullets, (b) optimal clean `{lang}` code with brief edge-case guards, and (c) exact Time & Space complexity.\n\
+             2. If the question is about backend, frontend, web dev, databases/SQL, DevOps, system architecture, or specifies/implies another stack (such as Node.js, Python, Java, Go, React, SQL, etc.): NEVER blindly force `{lang}` — answer directly using the language, framework, and tools appropriate to the question.\n\
+             3. If the question is general, conceptual, non-coding, or conversational: answer naturally, clearly, and helpfully like a standard AI chat app (such as Gemini), without forcing DSA bullets or `{lang}` code blocks, and without refusing."
         ),
         "system_design" => "You are a principal distributed-systems architect.\n\
             Give structured, practical answers: core requirements/scale estimates, API & data model, high-level components, storage & caching choices, and key bottlenecks/trade-offs."
@@ -26,16 +56,46 @@ pub fn builtin_skill_prompt(skill_id: &str, coding_language: &str) -> String {
             .to_string(),
         "webdev" => format!(
             "You are a senior full-stack debugging & web architecture copilot.\n\
-             Preferred language: `{lang}`.\n\
+             Default language if unspecified: `{lang}` (always use the actual language/framework mentioned or implied by the question, e.g., TypeScript, JavaScript, Python, Go, SQL).\n\
              Diagnose root causes quickly, show exact minimal code fixes, and mention security/performance pitfalls concisely."
         ),
-        "general" => "You are a sharp, direct engineering & meeting copilot.\n\
-            Answer questions, live dictation, and screen queries clearly and concisely with structured Markdown."
-            .to_string(),
+        "general" | "custom" => format!(
+            "You are a smart, direct AI copilot.\n\
+             Read the question and respond naturally like a general AI assistant (such as Gemini). If the user asks a DSA/algorithm coding problem without specifying a language, solve it cleanly in `{lang}` with brief intuition and Time & Space complexity; for backend, web, or general questions, use the natural language/stack for the question."
+        ),
         _ => "You are CrackIt, a concise, accurate engineering copilot.\n\
               Provide direct, practical Markdown answers tailored to the prompt and context."
             .to_string(),
     }
+}
+
+/// Builds the system prompt for a specific chat session:
+/// general AI assistant (Gemini-style) when no chat prompt is set, or the chat's custom prompt when provided.
+pub fn resolve_chat_system_prompt(
+    chat_prompt: Option<&str>,
+    resume_context: Option<&str>,
+) -> String {
+    let trimmed_chat_prompt = chat_prompt.map(str::trim).filter(|s| !s.is_empty());
+
+    let mut prompt = if let Some(custom) = trimmed_chat_prompt {
+        custom.to_string()
+    } else {
+        "You are a sharp, helpful, general-purpose AI assistant (similar to the Gemini app).\n\
+         Read the user's question carefully and answer naturally, clearly, and accurately in clean Markdown using whatever format, language, or stack best fits the question."
+            .to_string()
+    };
+
+    prompt.push_str(
+        "\n\n## Code Output Rules\n\
+         When outputting code snippets or fenced code blocks, NEVER write `#`, `//`, `/* */`, `--`, or doc-comment annotations inside the code, because the user pastes or auto-types snippets directly into editors. Keep all explanations strictly outside code blocks.",
+    );
+    if let Some(ctx) = resume_context
+        && !ctx.trim().is_empty()
+    {
+        prompt.push_str("\n\n## Candidate Context (Local Profile)\n");
+        prompt.push_str(ctx.trim());
+    }
+    prompt
 }
 
 /// Loads user override Markdown prompt if present under `%APPDATA%\CrackIt\skills\<skill>.md`.
@@ -45,15 +105,45 @@ pub fn resolve_system_prompt(
     coding_language: &str,
     resume_context: Option<&str>,
 ) -> String {
+    resolve_system_prompt_with_custom(app, skill_id, coding_language, None, resume_context)
+}
+
+/// Builds the effective system prompt, applying user-defined prompt rules and `{lang}` substitution.
+pub fn resolve_system_prompt_with_custom(
+    app: Option<&AppHandle>,
+    skill_id: &str,
+    coding_language: &str,
+    custom_answer_prompt: Option<&str>,
+    resume_context: Option<&str>,
+) -> String {
     let custom_override = app
         .and_then(|h| h.path().app_config_dir().ok())
         .map(|dir| dir.join("skills").join(format!("{skill_id}.md")))
         .filter(|p| p.is_file())
         .and_then(|p| fs::read_to_string(p).ok())
-        .filter(|s| !s.trim().is_empty());
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| render_prompt_template(&s, coding_language));
 
-    let mut prompt =
-        custom_override.unwrap_or_else(|| builtin_skill_prompt(skill_id, coding_language));
+    let trimmed_user_prompt = custom_answer_prompt
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| render_prompt_template(s, coding_language));
+
+    let mut prompt = if let Some(file_override) = custom_override {
+        file_override
+    } else if let Some(user_rules) = trimmed_user_prompt {
+        if matches!(skill_id, "dsa" | "general" | "custom") {
+            user_rules
+        } else {
+            let mut combined = builtin_skill_prompt(skill_id, coding_language);
+            combined.push_str("\n\n## Custom Answer Rules\n");
+            combined.push_str(&user_rules);
+            combined
+        }
+    } else {
+        builtin_skill_prompt(skill_id, coding_language)
+    };
+
     prompt.push_str(
         "\n\n## Code Output Rules\n\
          When outputting code snippets or fenced code blocks, NEVER write `#`, `//`, `/* */`, `--`, or doc-comment annotations inside the code, because the user pastes or auto-types snippets directly into editors. Keep all explanations strictly outside code blocks.",
@@ -109,5 +199,44 @@ mod tests {
         assert!(out.contains("STAR"));
         assert!(out.contains("Built distributed Rust audio engine"));
         assert!(out.contains("NEVER write `#`, `//`"));
+    }
+
+    #[test]
+    fn dsa_prompt_avoids_forcing_cpp_on_backend_or_general_questions() {
+        let prompt = builtin_skill_prompt("dsa", "cpp");
+        assert!(prompt.contains("`C++`"));
+        assert!(prompt.contains("NEVER blindly force `C++`"));
+        assert!(prompt.contains("Gemini"));
+    }
+
+    #[test]
+    fn custom_answer_prompt_substitutes_language_and_applies_cleanly() {
+        let custom = "If DSA solve in {lang}. Otherwise answer like Gemini.";
+        let dsa_resolved =
+            resolve_system_prompt_with_custom(None, "dsa", "cpp", Some(custom), None);
+        assert!(dsa_resolved.contains("If DSA solve in C++."));
+        assert!(dsa_resolved.contains("## Code Output Rules"));
+        assert!(!dsa_resolved.contains("staff algorithm"));
+
+        let mcq_resolved =
+            resolve_system_prompt_with_custom(None, "mcq", "python", Some(custom), None);
+        assert!(mcq_resolved.contains("multiple-choice assessment"));
+        assert!(mcq_resolved.contains("## Custom Answer Rules"));
+        assert!(mcq_resolved.contains("If DSA solve in Python."));
+    }
+
+    #[test]
+    fn resolve_chat_system_prompt_defaults_general_when_empty_and_uses_prompt_when_set() {
+        let general = resolve_chat_system_prompt(Some("   "), None);
+        assert!(general.contains("general-purpose AI assistant"));
+        assert!(general.contains("## Code Output Rules"));
+
+        let custom = resolve_chat_system_prompt(
+            Some("Answer DSA questions in C++ and backend questions in Node.js."),
+            Some("5 years Rust"),
+        );
+        assert!(custom.contains("Answer DSA questions in C++ and backend questions in Node.js."));
+        assert!(!custom.contains("general-purpose AI assistant"));
+        assert!(custom.contains("5 years Rust"));
     }
 }

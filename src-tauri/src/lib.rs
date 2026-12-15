@@ -744,7 +744,11 @@ fn clear_staged_snapshot(app: AppHandle, state: State<AppState>) -> Result<(), S
     if let Ok(mut guard) = state.staged_snapshot.lock() {
         *guard = None;
     }
-    let _ = app.emit_to("answer", "hud:snapshot-staged", Option::<StagedSnapshotPayload>::None);
+    let _ = app.emit_to(
+        "answer",
+        "hud:snapshot-staged",
+        Option::<StagedSnapshotPayload>::None,
+    );
     Ok(())
 }
 
@@ -890,19 +894,46 @@ fn create_chat_session_and_open(app: &AppHandle, state: &AppState) -> Result<Cha
 }
 
 #[tauri::command]
-fn create_chat_session(app: AppHandle, state: State<AppState>) -> Result<ChatStore, String> {
+fn create_chat_session(
+    app: AppHandle,
+    state: State<AppState>,
+    prompt: Option<String>,
+) -> Result<ChatStore, String> {
     let snapshot = {
         let mut guard = state
             .chats
             .lock()
             .map_err(|_| "chats lock poisoned".to_string())?;
-        guard.create_session();
+        let new_id = guard.create_session().id.clone();
+        if let Some(p) = prompt {
+            guard.set_session_prompt(&new_id, p)?;
+        }
         save_chats(&app, &guard)?;
         sync_active_chat_history(&state, &guard);
         guard.clone()
     };
     let _ = app.emit("hud:chats-updated", &snapshot);
     info!(session_id = %snapshot.active_session_id, "created new chat session");
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn set_chat_prompt(
+    app: AppHandle,
+    state: State<AppState>,
+    session_id: String,
+    prompt: String,
+) -> Result<ChatStore, String> {
+    let snapshot = {
+        let mut guard = state
+            .chats
+            .lock()
+            .map_err(|_| "chats lock poisoned".to_string())?;
+        guard.set_session_prompt(&session_id, prompt)?;
+        save_chats(&app, &guard)?;
+        guard.clone()
+    };
+    let _ = app.emit("hud:chats-updated", &snapshot);
     Ok(snapshot)
 }
 
@@ -979,14 +1010,19 @@ fn emit_loading_answer_card(
     source: &str,
     preview_prompt: &str,
 ) {
-    if let Ok(mut chats) = state.chats.lock() {
+    let effective_skill = if let Ok(mut chats) = state.chats.lock() {
+        let skill = if chats.prompt_for(session_id).is_empty() {
+            "general".to_string()
+        } else {
+            "custom".to_string()
+        };
         chats.upsert_entry_init(
             session_id,
             StoredAnswerEntry {
                 id: request_id.to_string(),
                 prompt: preview_prompt.to_string(),
                 source: source.to_string(),
-                skill_id: settings.active_skill.clone(),
+                skill_id: skill.clone(),
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -998,7 +1034,10 @@ fn emit_loading_answer_card(
             },
         );
         let _ = app.emit("hud:chats-updated", &*chats);
-    }
+        skill
+    } else {
+        "general".to_string()
+    };
     let _ = state
         .coordinator
         .open_answer_deck(app, settings.window_gap_px);
@@ -1007,7 +1046,7 @@ fn emit_loading_answer_card(
         "requestId": request_id,
         "prompt": preview_prompt,
         "source": source,
-        "skillId": settings.active_skill,
+        "skillId": effective_skill,
     });
     let _ = app.emit_to("answer", "hud:answer-init", payload);
 }
@@ -1074,15 +1113,21 @@ async fn dispatch_answer_prompt(
         .map_err(|_| "profile lock poisoned".to_string())?
         .clone();
 
-    let history_for_session = if let Ok(mut chats) = state.chats.lock() {
+    let (history_for_session, session_prompt) = if let Ok(mut chats) = state.chats.lock() {
         let hist = chats.history_messages_for(&req.session_id);
+        let sess_prompt = chats.prompt_for(&req.session_id);
+        let effective_skill = if sess_prompt.is_empty() {
+            "general".to_string()
+        } else {
+            "custom".to_string()
+        };
         chats.upsert_entry_init(
             &req.session_id,
             StoredAnswerEntry {
                 id: req.request_id.clone(),
                 prompt: req.preview_prompt.clone(),
                 source: req.source.clone(),
-                skill_id: settings.active_skill.clone(),
+                skill_id: effective_skill,
                 provider: None,
                 model: None,
                 latency_ms: None,
@@ -1094,9 +1139,9 @@ async fn dispatch_answer_prompt(
             },
         );
         let _ = app.emit("hud:chats-updated", &*chats);
-        hist
+        (hist, sess_prompt)
     } else {
-        state.pipeline.snapshot_history()
+        (state.pipeline.snapshot_history(), String::new())
     };
 
     if state.panic_generation.load(Ordering::Acquire) != start_panic_gen {
@@ -1106,12 +1151,17 @@ async fn dispatch_answer_prompt(
         .coordinator
         .open_answer_deck(app, settings.window_gap_px)?;
 
+    let effective_skill_id = if session_prompt.is_empty() {
+        "general"
+    } else {
+        "custom"
+    };
     let mut init_payload = serde_json::json!({
         "sessionId": req.session_id,
         "requestId": req.request_id,
         "prompt": req.preview_prompt,
         "source": req.source,
-        "skillId": settings.active_skill,
+        "skillId": effective_skill_id,
     });
     if let Some(ms) = req.ocr_elapsed_ms {
         init_payload["ocrElapsedMs"] = serde_json::json!(ms);
@@ -1136,6 +1186,7 @@ async fn dispatch_answer_prompt(
                 prompt: req.prompt,
                 image_jpeg: req.image_jpeg,
                 history_override: Some(history_for_session),
+                session_prompt: Some(session_prompt),
             },
             |delta| {
                 if app
@@ -1265,7 +1316,10 @@ async fn capture_and_solve(
             source: source_kind.to_string(),
             width: staged.width,
             height: staged.height,
-            data_url: format!("data:image/jpeg;base64,{}", BASE64.encode(&staged.preview_jpeg)),
+            data_url: format!(
+                "data:image/jpeg;base64,{}",
+                BASE64.encode(&staged.preview_jpeg)
+            ),
             ocr_preview: staged.summary.ocr_preview.clone(),
         };
         if let Ok(mut guard) = state.staged_snapshot.lock() {
@@ -1380,18 +1434,18 @@ async fn ask_ai_prompt(
     }
 
     let pending = if let Some(target_id) = staged_snapshot_id {
-        let taken = state
-            .staged_snapshot
-            .lock()
-            .ok()
-            .and_then(|mut guard| {
-                if guard.as_ref().is_some_and(|p| p.payload.id == target_id) {
-                    guard.take()
-                } else {
-                    None
-                }
-            });
-        let _ = app.emit_to("answer", "hud:snapshot-staged", Option::<StagedSnapshotPayload>::None);
+        let taken = state.staged_snapshot.lock().ok().and_then(|mut guard| {
+            if guard.as_ref().is_some_and(|p| p.payload.id == target_id) {
+                guard.take()
+            } else {
+                None
+            }
+        });
+        let _ = app.emit_to(
+            "answer",
+            "hud:snapshot-staged",
+            Option::<StagedSnapshotPayload>::None,
+        );
         taken
     } else {
         None
@@ -2236,6 +2290,7 @@ pub fn run() {
             stop_listening,
             create_chat_session,
             select_chat_session,
+            set_chat_prompt,
             delete_chat_session,
             clear_session_history,
             capture_and_solve,

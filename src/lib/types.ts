@@ -103,6 +103,7 @@ export interface AnswerEntry {
 export interface ChatSession {
   id: string;
   title: string;
+  systemPrompt?: string;
   createdAt: number;
   updatedAt: number;
   entries: AnswerEntry[];
@@ -197,6 +198,7 @@ export interface TyperStatusPayload {
 export interface AppSettings {
   codingLanguage: string;
   activeSkill: string;
+  customAnswerPrompt?: string;
   audioSourceMode: AudioSourceMode;
   sttEngine: SttEngineMode;
   whisperModel: WhisperModelId;

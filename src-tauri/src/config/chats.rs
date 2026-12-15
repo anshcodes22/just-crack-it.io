@@ -36,6 +36,8 @@ pub struct StoredAnswerEntry {
 pub struct ChatSession {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub system_prompt: String,
     pub created_at: u64,
     pub updated_at: u64,
     #[serde(default)]
@@ -89,6 +91,23 @@ impl ChatStore {
         } else {
             Err(format!("Chat session `{session_id}` not found"))
         }
+    }
+
+    pub fn set_session_prompt(&mut self, session_id: &str, prompt: String) -> Result<(), String> {
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id) else {
+            return Err(format!("Chat session `{session_id}` not found"));
+        };
+        session.system_prompt = prompt.trim().to_string();
+        session.updated_at = now_ms();
+        Ok(())
+    }
+
+    pub fn prompt_for(&self, session_id: &str) -> String {
+        self.sessions
+            .iter()
+            .find(|s| s.id == session_id)
+            .map(|s| s.system_prompt.trim().to_string())
+            .unwrap_or_default()
     }
 
     /// Switches to a neighboring chat session (`-1` for previous, `+1` for next), returning `true` if changed.
@@ -256,6 +275,7 @@ fn new_blank_session(index: usize, ts: u64) -> ChatSession {
     ChatSession {
         id: format!("chat-{ts}-{index}"),
         title: format!("Chat {index}"),
+        system_prompt: String::new(),
         created_at: ts,
         updated_at: ts,
         entries: Vec::new(),
@@ -439,5 +459,21 @@ mod tests {
 
         assert!(store.step_session(1));
         assert_eq!(store.active_session_id, second_id);
+    }
+
+    #[test]
+    fn per_session_prompt_defaults_empty_and_updates_independently() {
+        let mut store = ChatStore::default();
+        let first_id = store.active_session_id.clone();
+        assert_eq!(store.prompt_for(&first_id), "");
+
+        store
+            .set_session_prompt(&first_id, "  Answer only in Rust  ".to_string())
+            .unwrap();
+        assert_eq!(store.prompt_for(&first_id), "Answer only in Rust");
+
+        let second_id = store.create_session().id.clone();
+        assert_eq!(store.prompt_for(&second_id), "");
+        assert_eq!(store.prompt_for(&first_id), "Answer only in Rust");
     }
 }

@@ -16,7 +16,7 @@
         "label": "pill",
         "title": "Console Window Host",
         "url": "index.html",
-        "width": 700,
+        "width": 520,
         "height": 48,
         "resizable": false,
         "decorations": false,

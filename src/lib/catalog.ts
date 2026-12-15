@@ -17,12 +17,25 @@ export const CODING_LANGUAGES: readonly CodingLanguageMeta[] = [
   { id: 'bash', label: 'Bash', shortLabel: 'Sh', shikiLang: 'bash' },
 ];
 
+export const DEFAULT_SMART_ANSWER_PROMPT = `Read the question carefully and classify what is being asked before answering:
+
+1. DSA / Algorithm / Coding Problem (when no other language is requested):
+- Core intuition in 2-3 crisp bullets
+- Optimal clean {lang} code with edge-case handling
+- Exact Time & Space complexity
+
+2. Backend, Frontend, SQL, DevOps, or Stack-Specific Question:
+- Do NOT blindly force {lang}; use the language, framework, and architecture relevant to the question (e.g., Node.js, Express, Python, SQL, React, Go, etc.).
+
+3. General / Conceptual / Everyday Question:
+- Answer naturally, clearly, and helpfully like the Gemini app, without forcing DSA structure or {lang} code.`;
+
 export const BUILTIN_SKILLS: readonly SkillMeta[] = [
   {
     id: 'dsa',
     name: 'DSA & Coding',
     shortLabel: 'DSA',
-    description: 'Optimal algorithms, clean code, and Big-O complexity.',
+    description: 'DSA format in selected language; adapts to backend & general Q&A.',
     requiresCodeLanguage: true,
   },
   {

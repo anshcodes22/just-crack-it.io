@@ -5,7 +5,7 @@ use crate::config::settings::{AppSettings, AudioSourceMode, SttEngineMode};
 use crate::platform::traits::{
     AudioCapture, AudioChunk, AudioSourceKind, CaptureRect, CapturedFrame, OcrEngine, ScreenGrabber,
 };
-use crate::skills::loader::resolve_system_prompt;
+use crate::skills::loader::resolve_chat_system_prompt;
 use crate::skills::profile::CandidateProfile;
 use crate::stt::cloud_stt;
 use crate::stt::vad::{AdaptiveRmsVad, SileroVadGgml, TurnAction, TurnDetector, VadScorer};
@@ -143,6 +143,7 @@ pub struct PromptRunInput {
     pub prompt: String,
     pub image_jpeg: Option<Vec<u8>>,
     pub history_override: Option<Vec<ChatMessage>>,
+    pub session_prompt: Option<String>,
 }
 
 impl PipelineRuntime {
@@ -446,7 +447,7 @@ impl PipelineRuntime {
 
     pub async fn run_prompt_with_stream<F>(
         &self,
-        app: &AppHandle,
+        _app: &AppHandle,
         settings: &AppSettings,
         profile: &CandidateProfile,
         input: PromptRunInput,
@@ -455,10 +456,8 @@ impl PipelineRuntime {
     where
         F: FnMut(StreamDelta),
     {
-        let sys_prompt = resolve_system_prompt(
-            Some(app),
-            &settings.active_skill,
-            &settings.coding_language,
+        let sys_prompt = resolve_chat_system_prompt(
+            input.session_prompt.as_deref(),
             Some(&profile.to_prompt_context()),
         );
         let using_override = input.history_override.is_some();

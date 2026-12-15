@@ -9,13 +9,13 @@ import SettingsDrawer from '../windows/SettingsDrawer.svelte';
 import UpdatePrompt from '../windows/UpdatePrompt.svelte';
 import NotepadWindow from '../windows/NotepadWindow.svelte';
 
-describe('DropdownMenu & CommandPill interactive flow', () => {
-  it('can reopen dropdowns and pick options after auto-collapse signal', () => {
+describe('CommandPill toolbar layout', () => {
+  it('renders without fixed mode or language dropdowns and dispatches toolbar actions', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
-    const onSelectSkill = vi.fn();
-    const onPopoverStateChange = vi.fn();
+    const onSnap = vi.fn();
+    const onToggleAnswer = vi.fn();
     const instance = mount(CommandPill, {
       target,
       props: {
@@ -28,44 +28,29 @@ describe('DropdownMenu & CommandPill interactive flow', () => {
         },
         listening: false,
         answerOpen: false,
-        collapsePopoversTick: 1,
-        onSnap: vi.fn(),
+        onSnap,
         onSnip: vi.fn(),
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill,
-        onSelectLanguage: vi.fn(),
-        onToggleAnswer: vi.fn(),
+        onToggleAnswer,
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onHideAll: vi.fn(),
-        onPopoverStateChange,
       },
     });
     flushSync();
 
-    const getSkillTrigger = () =>
-      Array.from(target.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('DSA')
-      ) as HTMLButtonElement;
+    const buttons = Array.from(target.querySelectorAll('button'));
+    expect(buttons.some((b) => b.textContent?.includes('DSA'))).toBe(false);
+    expect(buttons.some((b) => b.textContent?.includes('C++'))).toBe(false);
 
-    // 1. Open skill dropdown and pick an option even when collapsePopoversTick > 0!
-    getSkillTrigger().click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
+    const snapBtn = buttons.find((b) => b.textContent?.includes('Snap')) as HTMLButtonElement;
+    snapBtn.click();
+    expect(onSnap).toHaveBeenCalledTimes(1);
 
-    const sysDesignOpt = Array.from(target.querySelectorAll('[role="option"]')).find((b) =>
-      b.textContent?.includes('System Design')
-    ) as HTMLButtonElement;
-    sysDesignOpt.click();
-    flushSync();
-    expect(onSelectSkill).toHaveBeenCalledWith('system_design');
-    expect(target.querySelector('[role="listbox"]')).toBeNull();
-
-    // 2. Reopening dropdown immediately afterwards MUST keep it open!
-    getSkillTrigger().click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
+    const chatBtn = buttons.find((b) => b.title.includes('Open / close Chat box')) as HTMLButtonElement;
+    chatBtn.click();
+    expect(onToggleAnswer).toHaveBeenCalledTimes(1);
 
     unmount(instance);
     target.remove();
@@ -112,9 +97,12 @@ describe('SettingsDrawer tabs & API key UI', () => {
     flushSync();
     expect(target.textContent).toContain('Voice Recognition Engine');
 
-    findTab('Skills & Profile').click();
+    findTab('Prompt & Profile').click();
     flushSync();
     expect(target.textContent).toContain('Your Resume & Role Context');
+    expect(target.textContent).toContain('Per-Chat Prompts (General by Default)');
+    expect(target.textContent).not.toContain('Default Answer Style');
+    expect(target.textContent).not.toContain('Preferred Coding Language');
 
     findTab('Stealth & Keys').click();
     flushSync();
@@ -329,7 +317,6 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
 
     const onOpenSettings = vi.fn();
     const onSnip = vi.fn();
-    const onPopoverStateChange = vi.fn();
     const instance = mount(CommandPill, {
       target,
       props: {
@@ -342,28 +329,17 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
         },
         listening: false,
         answerOpen: false,
-        collapsePopoversTick: 0,
         onSnap: vi.fn(),
         onSnip,
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings,
         onHideAll: vi.fn(),
-        onPopoverStateChange,
       },
     });
     flushSync();
-
-    const skillBtn = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('DSA')
-    ) as HTMLButtonElement;
-    skillBtn.click();
-    flushSync();
-    expect(target.querySelector('[role="listbox"]')).not.toBeNull();
 
     const settingsBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.title.includes('Settings & API Keys')
@@ -371,7 +347,6 @@ describe('AnswerDeck auto-type Play/Pause/End & Pill settings click', () => {
     settingsBtn.click();
     flushSync();
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
-    expect(target.querySelector('[role="listbox"]')).toBeNull();
 
     const snipBtn = Array.from(target.querySelectorAll('button')).find((b) =>
       b.title.includes('Select region snip')
@@ -653,53 +628,11 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     target.remove();
   });
 
-  it('closes first DropdownMenu when clicking sibling menu and prevents Escape from closing Settings', () => {
+  it('prevents Escape from closing Settings while a DropdownMenu is open', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
     const onClose = vi.fn();
-    const pillInstance = mount(CommandPill, {
-      target,
-      props: {
-        settings: structuredClone(defaultSettings),
-        stealth: {
-          captureExcluded: true,
-          nonActivating: true,
-          layeredStripped: true,
-          summary: 'ok',
-        },
-        listening: false,
-        answerOpen: false,
-        onSnap: vi.fn(),
-        onSnip: vi.fn(),
-        onToggleMic: vi.fn(),
-        onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
-        onToggleAnswer: vi.fn(),
-        onToggleClickThrough: vi.fn(),
-        onOpenSettings: vi.fn(),
-        onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
-      },
-    });
-    flushSync();
-
-    const skillBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.includes('DSA')) as HTMLButtonElement;
-    const langBtn = Array.from(target.querySelectorAll('button')).find((b) => b.textContent?.includes('C++')) as HTMLButtonElement;
-    skillBtn.click();
-    flushSync();
-    expect(target.querySelectorAll('[role="listbox"]')).toHaveLength(1);
-
-    // Clicking sibling Language button must dismiss Skill dropdown first (pointerdown reaches document).
-    langBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    langBtn.click();
-    flushSync();
-    expect(target.querySelectorAll('[role="listbox"]')).toHaveLength(1);
-
-    unmount(pillInstance);
-    target.innerHTML = '';
-
     const settingsInstance = mount(SettingsDrawer, {
       target,
       props: {
@@ -772,13 +705,10 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         onSnip: vi.fn(),
         onToggleMic,
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings,
         onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
         onDismissFeedback,
       },
     });
@@ -872,7 +802,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     flushSync();
 
     const skillsTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Skills & Profile')
+      b.textContent?.includes('Prompt & Profile')
     ) as HTMLButtonElement;
     skillsTab.click();
     flushSync();
@@ -883,7 +813,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     target.remove();
   });
 
-  it('shows Experimental badges in Skills & Profile and toggles Tap-to-Type snippet checkbox', () => {
+  it('shows Experimental badges in Prompt & Profile and toggles Tap-to-Type snippet checkbox', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
 
@@ -912,7 +842,7 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
     flushSync();
 
     const skillsTab = Array.from(target.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Skills & Profile')
+      b.textContent?.includes('Prompt & Profile')
     ) as HTMLButtonElement;
     skillsTab.click();
     flushSync();
@@ -1056,13 +986,10 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         onSnip: vi.fn(),
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
       },
     });
     flushSync();
@@ -1222,14 +1149,11 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
         onSnip: vi.fn(),
         onToggleMic: vi.fn(),
         onCycleAudioMode: vi.fn(),
-        onSelectSkill: vi.fn(),
-        onSelectLanguage: vi.fn(),
         onToggleAnswer: vi.fn(),
         onToggleNotepad,
         onToggleClickThrough: vi.fn(),
         onOpenSettings: vi.fn(),
         onHideAll: vi.fn(),
-        onPopoverStateChange: vi.fn(),
       },
     });
     flushSync();
@@ -1317,5 +1241,87 @@ describe('Single-session AnswerDeck, Voice Input, Guide & Logs, and Whisper cont
 
     unmount(deck);
     deckTarget.remove();
+  });
+
+  it('supports optional per-chat prompt and defaults to General when empty', () => {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+
+    const onSetSessionPrompt = vi.fn();
+    const sessions = [
+      { id: 'chat-1', title: 'Chat 1', createdAt: 1, updatedAt: 1, systemPrompt: '', entries: [] },
+      { id: 'chat-2', title: 'Chat 2', createdAt: 2, updatedAt: 2, systemPrompt: 'Answer DSA in C++', entries: [] },
+    ];
+
+    const deck1 = mount(AnswerDeck, {
+      target,
+      props: {
+        settings: structuredClone(defaultSettings),
+        sessions,
+        activeSessionId: 'chat-1',
+        entries: [],
+        activeIndex: 0,
+        liveTranscript: null,
+        onSetSessionPrompt,
+        onChangeIndex: vi.fn(),
+        onSubmitFollowUp: vi.fn(),
+        onSolveTranscript: vi.fn(),
+        onCopyText: vi.fn(),
+        onAutoTypeText: vi.fn(),
+        onClearHistory: vi.fn(),
+        onClose: vi.fn(),
+        onInputFocusChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const toggleBtn = target.querySelector('button[data-chat-prompt-toggle="true"]') as HTMLButtonElement;
+    expect(toggleBtn.textContent).toContain('General');
+    expect(target.textContent).toContain('General (no prompt)');
+
+    const textarea = target.querySelector('textarea[data-chat-prompt-input="true"]') as HTMLTextAreaElement;
+    textarea.value = 'Use Python for coding';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+
+    const saveBtn = target.querySelector('button[data-chat-prompt-save="true"]') as HTMLButtonElement;
+    saveBtn.click();
+    expect(onSetSessionPrompt).toHaveBeenCalledWith('chat-1', 'Use Python for coding');
+
+    unmount(deck1);
+    target.innerHTML = '';
+
+    const deck2 = mount(AnswerDeck, {
+      target,
+      props: {
+        settings: structuredClone(defaultSettings),
+        sessions,
+        activeSessionId: 'chat-2',
+        entries: [],
+        activeIndex: 0,
+        liveTranscript: null,
+        onSetSessionPrompt,
+        onChangeIndex: vi.fn(),
+        onSubmitFollowUp: vi.fn(),
+        onSolveTranscript: vi.fn(),
+        onCopyText: vi.fn(),
+        onAutoTypeText: vi.fn(),
+        onClearHistory: vi.fn(),
+        onClose: vi.fn(),
+        onInputFocusChange: vi.fn(),
+      },
+    });
+    flushSync();
+
+    const toggleBtn2 = target.querySelector('button[data-chat-prompt-toggle="true"]') as HTMLButtonElement;
+    expect(toggleBtn2.textContent).toContain('Prompt');
+    expect(target.textContent).toContain('Custom');
+
+    const clearBtn = target.querySelector('button[data-chat-prompt-clear="true"]') as HTMLButtonElement;
+    clearBtn.click();
+    expect(onSetSessionPrompt).toHaveBeenCalledWith('chat-2', '');
+
+    unmount(deck2);
+    target.remove();
   });
 });

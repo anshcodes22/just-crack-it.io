@@ -42,7 +42,7 @@ pub const ALL_OVERLAY_LABELS: [&str; 7] = [
     "updater",
     "notepad",
 ];
-pub const PILL_WIDTH_LOGICAL: i32 = 700;
+pub const PILL_WIDTH_LOGICAL: i32 = 520;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
 pub const PILL_HEIGHT_BANNER: i32 = 88;
 pub const PILL_HEIGHT_POPOVER: i32 = 236;
