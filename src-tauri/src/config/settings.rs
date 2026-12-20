@@ -5,6 +5,15 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AppMode {
+    #[default]
+    Normal,
+    Mcq,
+    Coding,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioSourceMode {
@@ -61,6 +70,8 @@ fn default_typer_delay_secs() -> u8 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
+    pub app_mode: AppMode,
     pub coding_language: String,
     pub active_skill: String,
     #[serde(default)]
@@ -100,6 +111,8 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
         ("chat_prev", "CommandOrControl+Shift+Comma"),
         ("chat_next", "CommandOrControl+Shift+Period"),
         ("notepad", "CommandOrControl+Alt+N"),
+        ("mode_mcq", "CommandOrControl+Shift+M"),
+        ("mode_coding", "CommandOrControl+Shift+P"),
         ("settings", "CommandOrControl+Comma"),
         ("panic", "CommandOrControl+Alt+Q"),
     ]
@@ -111,6 +124,7 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            app_mode: AppMode::Normal,
             coding_language: "cpp".to_string(),
             active_skill: "dsa".to_string(),
             custom_answer_prompt: String::new(),
@@ -382,5 +396,29 @@ mod tests {
             normalized.shortcuts.get("mic_toggle").map(String::as_str),
             Some("Alt+M")
         );
+        assert_eq!(
+            normalized.shortcuts.get("mode_mcq").map(String::as_str),
+            Some("CommandOrControl+Shift+M")
+        );
+        assert_eq!(
+            normalized.shortcuts.get("mode_coding").map(String::as_str),
+            Some("CommandOrControl+Shift+P")
+        );
+    }
+
+    #[test]
+    fn app_mode_round_trips_and_defaults_to_normal() {
+        let mut s = AppSettings::default();
+        assert_eq!(s.app_mode, AppMode::Normal);
+
+        s.app_mode = AppMode::Mcq;
+        let json = serde_json::to_string(&s).expect("serialize");
+        let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed.app_mode, AppMode::Mcq);
+
+        s.app_mode = AppMode::Coding;
+        let json = serde_json::to_string(&s).expect("serialize");
+        let parsed: AppSettings = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed.app_mode, AppMode::Coding);
     }
 }

@@ -10,6 +10,8 @@ export type ShortcutActionId =
   | 'chat_prev'
   | 'chat_next'
   | 'notepad'
+  | 'mode_mcq'
+  | 'mode_coding'
   | 'settings'
   | 'panic';
 
@@ -31,6 +33,8 @@ export const SHORTCUT_ACTIONS: readonly ShortcutActionMeta[] = [
   { id: 'chat_prev', action: 'Previous chat tab', defaultAccelerator: 'CommandOrControl+Shift+Comma' },
   { id: 'chat_next', action: 'Next chat tab', defaultAccelerator: 'CommandOrControl+Shift+Period' },
   { id: 'notepad', action: 'Open / close Scratch Notepad', defaultAccelerator: 'CommandOrControl+Alt+N' },
+  { id: 'mode_mcq', action: 'Toggle MCQ mode (option only)', defaultAccelerator: 'CommandOrControl+Shift+M' },
+  { id: 'mode_coding', action: 'Toggle Coding mode (code only)', defaultAccelerator: 'CommandOrControl+Shift+P' },
   { id: 'settings', action: 'Open / close Settings', defaultAccelerator: 'CommandOrControl+Comma' },
   { id: 'panic', action: 'Hide everything & clear session', defaultAccelerator: 'CommandOrControl+Alt+Q' },
 ];
@@ -47,6 +51,8 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutActionId, string> = {
   chat_prev: 'CommandOrControl+Shift+Comma',
   chat_next: 'CommandOrControl+Shift+Period',
   notepad: 'CommandOrControl+Alt+N',
+  mode_mcq: 'CommandOrControl+Shift+M',
+  mode_coding: 'CommandOrControl+Shift+P',
   settings: 'CommandOrControl+Comma',
   panic: 'CommandOrControl+Alt+Q',
 };

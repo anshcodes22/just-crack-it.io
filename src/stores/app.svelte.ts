@@ -4,6 +4,7 @@ import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 import type {
   AnswerInitPayload,
+  AppMode,
   AppSettings,
   CandidateProfile,
   CaptureRect,
@@ -13,6 +14,7 @@ import type {
   HudVisibilitySnapshot,
   LlmProviderId,
   LogEntry,
+  ModeOutputPayload,
   ModelDownloadProgress,
   StagedSnapshot,
   StealthStatus,
@@ -36,6 +38,7 @@ export interface AppBootstrapPayload {
 }
 
 export const defaultSettings: AppSettings = {
+  appMode: 'normal',
   codingLanguage: 'cpp',
   activeSkill: 'dsa',
   customAnswerPrompt: '',
@@ -132,6 +135,12 @@ export function createHudClient() {
     },
     async toggleNotepad(open?: boolean): Promise<boolean> {
       return invoke<boolean>('toggle_notepad_window', { open: open ?? null });
+    },
+    async setAppMode(mode: AppMode): Promise<HudVisibilitySnapshot> {
+      return invoke<HudVisibilitySnapshot>('set_app_mode', { mode });
+    },
+    async getModeOutput(mode: AppMode): Promise<ModeOutputPayload> {
+      return invoke<ModeOutputPayload>('get_mode_output', { mode });
     },
     async getNotepadText(): Promise<string> {
       return invoke<string>('get_notepad_text');
@@ -377,6 +386,12 @@ export function createHudClient() {
     },
     onNotepadUpdated(cb: (text: string) => void) {
       return listen<string>('hud:notepad-updated', (e) => cb(e.payload));
+    },
+    onMcqOutput(cb: (payload: ModeOutputPayload) => void) {
+      return listen<ModeOutputPayload>('hud:mcq-output', (e) => cb(e.payload));
+    },
+    onCodingOutput(cb: (payload: ModeOutputPayload) => void) {
+      return listen<ModeOutputPayload>('hud:coding-output', (e) => cb(e.payload));
     },
     onSnapshotStaged(cb: (snapshot: StagedSnapshot | null) => void) {
       return listen<StagedSnapshot | null>('hud:snapshot-staged', (e) => cb(e.payload));

@@ -494,6 +494,38 @@ impl PipelineRuntime {
         Ok(full_answer)
     }
 
+    /// Runs a stateless, isolated prompt with an explicit system prompt (used by MCQ and Coding modes).
+    pub async fn run_mode_prompt_with_stream<F>(
+        &self,
+        settings: &AppSettings,
+        request_id: &str,
+        system_prompt: String,
+        user_prompt: String,
+        image_jpeg: Option<Vec<u8>>,
+        mut on_delta: F,
+    ) -> Result<String, String>
+    where
+        F: FnMut(StreamDelta),
+    {
+        let req = InferenceRequest {
+            system_prompt,
+            history: Vec::new(),
+            user_prompt,
+            image_jpeg,
+        };
+        let mut full_answer = String::new();
+        run_with_failover(&self.http_client, &settings.routes, request_id, &req, |delta| {
+            if delta.kind == "chunk"
+                && let Some(t) = &delta.text
+            {
+                full_answer.push_str(t);
+            }
+            on_delta(delta);
+        })
+        .await?;
+        Ok(full_answer)
+    }
+
     pub fn capture_screen_for_solve(
         &self,
         scale_factor: f64,

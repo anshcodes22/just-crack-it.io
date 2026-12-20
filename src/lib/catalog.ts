@@ -165,6 +165,8 @@ export const GLOBAL_SHORTCUTS: readonly ShortcutMeta[] = [
   { keys: 'Ctrl+Shift+< / ←', action: 'Previous chat tab' },
   { keys: 'Ctrl+Shift+> / →', action: 'Next chat tab' },
   { keys: 'Ctrl+Alt+N', action: 'Open / close Scratch Notepad' },
+  { keys: 'Ctrl+Shift+M', action: 'Toggle MCQ mode (option only)' },
+  { keys: 'Ctrl+Shift+P', action: 'Toggle Coding mode (code only)' },
   { keys: 'Ctrl+,', action: 'Open / close Settings' },
   { keys: 'Ctrl+Alt+Q', action: 'Hide everything & clear session' },
   { keys: 'Esc', action: 'Stop auto-typing or cancel snip' },

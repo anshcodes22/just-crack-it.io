@@ -14,6 +14,7 @@
   import { checkAiReadiness, checkVoiceReadiness } from './lib/readiness';
   import { matchesAccelerator, resolveShortcut } from './lib/shortcuts';
   import type {
+    AppMode,
     AppSettings,
     AudioSourceMode,
     CandidateProfile,
@@ -22,6 +23,7 @@
     GitHubRepoStats,
     HudWindowLabel,
     LogEntry,
+    ModeOutputPayload,
     ModelDownloadProgress,
     StagedSnapshot,
     StealthStatus,
@@ -40,6 +42,8 @@
   import Onboarding from './windows/Onboarding.svelte';
   import UpdatePrompt from './windows/UpdatePrompt.svelte';
   import NotepadWindow from './windows/NotepadWindow.svelte';
+  import McqOverlay from './windows/McqOverlay.svelte';
+  import CodingOverlay from './windows/CodingOverlay.svelte';
 
   function resolveSurface(): HudWindowLabel {
     try {
@@ -50,7 +54,9 @@
         label === 'settings' ||
         label === 'onboarding' ||
         label === 'updater' ||
-        label === 'notepad'
+        label === 'notepad' ||
+        label === 'mcq' ||
+        label === 'coding'
       ) {
         return label;
       }
@@ -62,7 +68,9 @@
         hash === 'settings' ||
         hash === 'onboarding' ||
         hash === 'updater' ||
-        hash === 'notepad'
+        hash === 'notepad' ||
+        hash === 'mcq' ||
+        hash === 'coding'
       ) {
         return hash;
       }
@@ -79,6 +87,8 @@
     onboarding: 'Environment Setup',
     updater: 'Runtime Update Host',
     notepad: 'Console Scratch Buffer',
+    mcq: 'Display Buffer',
+    coding: 'Runtime Code Buffer',
   };
   if (typeof document !== 'undefined') {
     document.title = SURFACE_TITLES[surface];
@@ -137,6 +147,8 @@
   let updateStatusMessage = $state<string | null>(null);
   let updateErrorMessage = $state<string | null>(null);
   let notepadText = $state('');
+  let mcqOutput = $state<ModeOutputPayload>({ text: '', loading: false, error: null });
+  let codingOutput = $state<ModeOutputPayload>({ text: '', loading: false, error: null });
   let stagedSnapshot = $state<StagedSnapshot | null>(null);
   let dropFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let bootLoaded = $state(false);
@@ -181,7 +193,7 @@
     void hud.selectChatSession(sessionId).catch(() => {});
   }
 
-  function isGloballyRegistered(actionId: 'snap' | 'snip' | 'visibility' | 'click_through' | 'mic_toggle' | 'chat_focus' | 'chat_input' | 'chat_new' | 'chat_prev' | 'chat_next' | 'notepad' | 'settings' | 'panic'): boolean {
+  function isGloballyRegistered(actionId: 'snap' | 'snip' | 'visibility' | 'click_through' | 'mic_toggle' | 'chat_focus' | 'chat_input' | 'chat_new' | 'chat_prev' | 'chat_next' | 'notepad' | 'mode_mcq' | 'mode_coding' | 'settings' | 'panic'): boolean {
     if (actionId in registeredShortcuts) {
       return Boolean(registeredShortcuts[actionId]);
     }
@@ -205,6 +217,8 @@
     const nextAccel = resolveShortcut(settings.shortcuts, 'chat_next');
     const newChatAccel = resolveShortcut(settings.shortcuts, 'chat_new');
     const notepadAccel = resolveShortcut(settings.shortcuts, 'notepad');
+    const modeMcqAccel = resolveShortcut(settings.shortcuts, 'mode_mcq');
+    const modeCodingAccel = resolveShortcut(settings.shortcuts, 'mode_coding');
     const settingsAccel = resolveShortcut(settings.shortcuts, 'settings');
     const chatToggleAccel = resolveShortcut(settings.shortcuts, 'chat_focus');
     const chatInputAccel = resolveShortcut(settings.shortcuts, 'chat_input');
@@ -241,6 +255,8 @@
       ['chat_input', chatInputAccel, () => void hud.focusChatInput()],
       ['chat_new', newChatAccel, () => void hud.createChatSession()],
       ['notepad', notepadAccel, () => void hud.toggleNotepad()],
+      ['mode_mcq', modeMcqAccel, () => void toggleAppMode('mcq')],
+      ['mode_coding', modeCodingAccel, () => void toggleAppMode('coding')],
       ['settings', settingsAccel, () => void hud.toggleSettings()],
       ['snap', snapAccel, () => void handleSnapAction()],
       ['snip', snipAccel, () => void handleSnipAction()],
@@ -358,6 +374,16 @@
       voiceRuntimeError = msg;
       showDropFeedback(msg);
       void hud.logFrontendEvent('ERROR', surface, `Audio listen error: ${msg}`);
+    }
+  }
+
+  async function toggleAppMode(target: AppMode) {
+    const current = settings.appMode ?? 'normal';
+    const next: AppMode = current === target ? 'normal' : target;
+    try {
+      await hud.setAppMode(next);
+    } catch (err) {
+      showDropFeedback(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -539,6 +565,8 @@
         voiceRuntimeError = null;
         stagedSnapshot = null;
         notepadText = '';
+        mcqOutput = { text: '', loading: false, error: null };
+        codingOutput = { text: '', loading: false, error: null };
         panicWipeTick += 1;
       }),
       hud.onShortcutsStatus((status) => {
@@ -554,6 +582,12 @@
       }),
       hud.onNotepadUpdated((nextText) => {
         notepadText = nextText;
+      }),
+      hud.onMcqOutput((payload) => {
+        mcqOutput = payload;
+      }),
+      hud.onCodingOutput((payload) => {
+        codingOutput = payload;
       }),
       hud.onSnapshotStaged((nextSnapshot) => {
         stagedSnapshot = nextSnapshot;
@@ -628,6 +662,12 @@
         }
         if (surface === 'notepad') {
           notepadText = await hud.getNotepadText().catch(() => '');
+        }
+        if (surface === 'mcq') {
+          mcqOutput = await hud.getModeOutput('mcq').catch(() => ({ text: '', loading: false, error: null }));
+        }
+        if (surface === 'coding') {
+          codingOutput = await hud.getModeOutput('coding').catch(() => ({ text: '', loading: false, error: null }));
         }
         if (surface === 'settings' || surface === 'onboarding') {
           void hud.getGitHubStats().then((stats) => {
@@ -883,6 +923,10 @@
     onClose={() => void hud.toggleNotepad(false)}
     onInputFocusChange={(focused) => void hud.setFocusUnlock('notepad', focused)}
   />
+{:else if surface === 'mcq'}
+  <McqOverlay output={mcqOutput} />
+{:else if surface === 'coding'}
+  <CodingOverlay output={codingOutput} />
 {:else}
   <Onboarding
     {settings}

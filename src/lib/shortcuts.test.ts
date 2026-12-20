@@ -75,6 +75,8 @@ describe('custom shortcuts helpers', () => {
     expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_focus)).toBe('Ctrl+Shift+C');
     expect(formatAccelerator(DEFAULT_SHORTCUTS.chat_new)).toBe('Ctrl+Shift+N');
     expect(formatAccelerator(DEFAULT_SHORTCUTS.notepad)).toBe('Ctrl+Alt+N');
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.mode_mcq)).toBe('Ctrl+Shift+M');
+    expect(formatAccelerator(DEFAULT_SHORTCUTS.mode_coding)).toBe('Ctrl+Shift+P');
 
     expect(
       matchesAccelerator(
@@ -92,6 +94,18 @@ describe('custom shortcuts helpers', () => {
       matchesAccelerator(
         { key: 'N', code: 'KeyN', ctrlKey: true, metaKey: false, altKey: true, shiftKey: false },
         DEFAULT_SHORTCUTS.notepad
+      )
+    ).toBe(true);
+    expect(
+      matchesAccelerator(
+        { key: 'M', code: 'KeyM', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        DEFAULT_SHORTCUTS.mode_mcq
+      )
+    ).toBe(true);
+    expect(
+      matchesAccelerator(
+        { key: 'P', code: 'KeyP', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true },
+        DEFAULT_SHORTCUTS.mode_coding
       )
     ).toBe(true);
 

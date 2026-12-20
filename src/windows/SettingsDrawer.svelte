@@ -23,7 +23,7 @@
   import DropdownMenu from '../components/DropdownMenu.svelte';
   import { clonePlain } from '../lib/clone';
   import { handleDragRegionMouseDown } from '../lib/drag';
-  import { PROVIDER_PRESETS } from '../lib/catalog';
+  import { CODING_LANGUAGES, PROVIDER_PRESETS } from '../lib/catalog';
   import {
     DEFAULT_SHORTCUTS,
     SHORTCUT_ACTIONS,
@@ -33,6 +33,7 @@
     type ShortcutActionId,
   } from '../lib/shortcuts';
   import type {
+    AppMode,
     AppSettings,
     CandidateProfile,
     GitHubRepoStats,
@@ -853,10 +854,67 @@
         </div>
       {:else if activeTab === 'skills'}
         <div class="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+          <div class="rounded-lg border border-white/10 bg-black/20 p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="font-medium text-slate-100">Active Mode</div>
+                <div class="text-[11px] text-slate-400">
+                  Switch between the full HUD and minimal transparent MCQ / Coding overlays.
+                </div>
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              {#each [
+                { id: 'normal', label: 'Normal', hint: 'Toolbar + Chat' },
+                { id: 'mcq', label: 'MCQ Mode', hint: formatAccelerator(resolveShortcut(draft.shortcuts, 'mode_mcq')) },
+                { id: 'coding', label: 'Coding Mode', hint: formatAccelerator(resolveShortcut(draft.shortcuts, 'mode_coding')) },
+              ] as modeOpt (modeOpt.id)}
+                {@const active = (draft.appMode ?? 'normal') === modeOpt.id}
+                <button
+                  type="button"
+                  data-mode-option={modeOpt.id}
+                  onclick={() => {
+                    const next = clonePlain(draft);
+                    next.appMode = modeOpt.id as AppMode;
+                    commit(next);
+                  }}
+                  class="rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer {active
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'}"
+                >
+                  <div class="text-[11px] font-semibold leading-tight">{modeOpt.label}</div>
+                  <div class="text-[9.5px] font-mono text-slate-400 mt-0.5">{modeOpt.hint}</div>
+                </button>
+              {/each}
+            </div>
+            <div class="text-[10.5px] text-slate-400 leading-relaxed">
+              In MCQ and Coding modes, press Snap (<kbd class="font-mono text-slate-200">{formatAccelerator(resolveShortcut(draft.shortcuts, 'snap'))}</kbd>) or Snip (<kbd class="font-mono text-slate-200">{formatAccelerator(resolveShortcut(draft.shortcuts, 'snip'))}</kbd>) to auto-capture and show only the answer on a transparent overlay with no toolbar or chat box. Use the small button on each overlay to toggle black/white text.
+            </div>
+            <div class="flex items-center justify-between gap-3 pt-1 border-t border-white/10">
+              <div>
+                <div class="text-[11px] font-medium text-slate-200">Coding Mode Language</div>
+                <div class="text-[10px] text-slate-400">Used for raw code output in Coding Mode</div>
+              </div>
+              <select
+                value={draft.codingLanguage}
+                onchange={(e) => {
+                  const next = clonePlain(draft);
+                  next.codingLanguage = e.currentTarget.value;
+                  commit(next);
+                }}
+                class="rounded-lg border border-white/15 bg-slate-900/90 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-emerald-400/50 cursor-pointer"
+              >
+                {#each CODING_LANGUAGES as lang (lang.id)}
+                  <option value={lang.id}>{lang.label}</option>
+                {/each}
+              </select>
+            </div>
+          </div>
+
           <div class="rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2.5 space-y-1">
             <div class="font-medium text-slate-100">Per-Chat Prompts (General by Default)</div>
             <div class="text-[11px] text-slate-300 leading-relaxed">
-              Fixed modes and coding language locks have been removed. Each new chat answers generally by default, and you can add an optional custom prompt directly inside any chat.
+              Each new chat in Normal mode answers generally by default, and you can add an optional custom prompt directly inside any chat.
             </div>
           </div>
 

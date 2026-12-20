@@ -130,6 +130,40 @@
         "focus": false,
         "center": true,
         "visible": false
+      },
+      {
+        "label": "mcq",
+        "title": "Display Buffer",
+        "url": "index.html#mcq",
+        "width": 110,
+        "height": 58,
+        "minWidth": 72,
+        "minHeight": 42,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      },
+      {
+        "label": "coding",
+        "title": "Runtime Code Buffer",
+        "url": "index.html#coding",
+        "width": 380,
+        "height": 320,
+        "minWidth": 220,
+        "minHeight": 140,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": false,
+        "focus": false,
+        "visible": false
       }
     ],
     "security": {

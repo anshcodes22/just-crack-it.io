@@ -14,12 +14,17 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use config::chats::{ChatSession, ChatStore, StoredAnswerEntry, load_chats, now_ms, save_chats};
 use config::secrets;
-use config::settings::{AppSettings, LlmProviderId, WhisperModelId, load_settings, save_settings};
+use config::settings::{
+    AppMode, AppSettings, LlmProviderId, WhisperModelId, load_settings, save_settings,
+};
 use logger::LogEntry;
 use pipeline::{CaptureSummary, PipelineRuntime, PromptRunInput, read_dropped_text_file};
 use platform::traits::{CaptureRect, KeyTyper, StealthStatus, TyperOptions};
 use serde::Serialize;
-use skills::loader::save_custom_skill;
+use skills::loader::{
+    coding_only_system_prompt, mcq_only_system_prompt, sanitize_mcq_output, save_custom_skill,
+    strip_outer_code_fence,
+};
 use skills::profile::{CandidateProfile, load_profile, save_profile};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -61,11 +66,21 @@ pub struct PendingSnapshot {
     pub image_jpeg: Option<Vec<u8>>,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModeOutputPayload {
+    pub text: String,
+    pub loading: bool,
+    pub error: Option<String>,
+}
+
 pub struct AppState {
     pub settings: Mutex<AppSettings>,
     pub profile: Mutex<CandidateProfile>,
     pub chats: Mutex<ChatStore>,
     pub notepad_text: Mutex<String>,
+    pub mcq_output: Mutex<ModeOutputPayload>,
+    pub coding_output: Mutex<ModeOutputPayload>,
     pub staged_snapshot: Mutex<Option<PendingSnapshot>>,
     pub github_stats_cache: Mutex<Option<(std::time::Instant, GitHubRepoStats)>>,
     pub available_update: Mutex<Option<UpdateInfo>>,
@@ -406,6 +421,9 @@ fn reset_settings_to_defaults(
     let _ = state
         .coordinator
         .apply_stealth_to_all(&app, &next.stealth)?;
+    let _ = state
+        .coordinator
+        .apply_mode(&app, next.app_mode, &next.stealth, next.window_gap_px);
     sync_global_shortcuts(&app, &next.shortcuts);
     let _ = app.emit("hud:settings-updated", &next);
     info!("all settings restored to defaults");
@@ -446,19 +464,25 @@ fn update_settings(
 ) -> Result<StealthStatus, String> {
     let next = config::settings::normalize_loaded_settings(next);
     save_settings(&app, &next)?;
-    let (prev_stealth, prev_shortcuts, prev_gap) = {
+    let (prev_mode, prev_stealth, prev_shortcuts, prev_gap) = {
         let mut guard = state
             .settings
             .lock()
             .map_err(|_| "settings lock poisoned".to_string())?;
+        let old_mode = guard.app_mode;
         let old = guard.stealth.clone();
         let old_shortcuts = guard.shortcuts.clone();
         let old_gap = guard.window_gap_px;
         *guard = next.clone();
-        (old, old_shortcuts, old_gap)
+        (old_mode, old, old_shortcuts, old_gap)
     };
     if prev_shortcuts != next.shortcuts {
         sync_global_shortcuts(&app, &next.shortcuts);
+    }
+    if prev_mode != next.app_mode {
+        let _ = state
+            .coordinator
+            .apply_mode(&app, next.app_mode, &next.stealth, next.window_gap_px);
     }
     let stealth = if stealth_hw_changed(&prev_stealth, &next.stealth) {
         state
@@ -524,6 +548,14 @@ fn execute_panic_wipe(app: &AppHandle, state: &AppState) -> Result<HudVisibility
     if let Ok(mut notepad) = state.notepad_text.lock() {
         notepad.clear();
         let _ = app.emit("hud:notepad-updated", "");
+    }
+    if let Ok(mut mcq) = state.mcq_output.lock() {
+        *mcq = ModeOutputPayload::default();
+        let _ = app.emit_to("mcq", "hud:mcq-output", mcq.clone());
+    }
+    if let Ok(mut coding) = state.coding_output.lock() {
+        *coding = ModeOutputPayload::default();
+        let _ = app.emit_to("coding", "hud:coding-output", coding.clone());
     }
     if let Ok(mut staged) = state.staged_snapshot.lock() {
         *staged = None;
@@ -706,6 +738,316 @@ fn toggle_notepad_window(
     open: Option<bool>,
 ) -> Result<bool, String> {
     toggle_notepad_surface(&app, &state, open)
+}
+
+fn apply_app_mode_surface(
+    app: &AppHandle,
+    state: &AppState,
+    mode: AppMode,
+) -> Result<HudVisibilitySnapshot, String> {
+    let updated = {
+        let mut guard = state
+            .settings
+            .lock()
+            .map_err(|_| "settings lock poisoned".to_string())?;
+        guard.app_mode = mode;
+        guard.clone()
+    };
+    save_settings(app, &updated)?;
+    let snap = state
+        .coordinator
+        .apply_mode(app, mode, &updated.stealth, updated.window_gap_px)?;
+    let _ = app.emit("hud:settings-updated", &updated);
+    info!(?mode, "switched application mode");
+    Ok(snap)
+}
+
+fn toggle_app_mode_surface(
+    app: &AppHandle,
+    state: &AppState,
+    target: AppMode,
+) -> Result<HudVisibilitySnapshot, String> {
+    let current = state
+        .settings
+        .lock()
+        .map(|s| s.app_mode)
+        .unwrap_or(AppMode::Normal);
+    let next = if current == target {
+        AppMode::Normal
+    } else {
+        target
+    };
+    apply_app_mode_surface(app, state, next)
+}
+
+#[tauri::command]
+fn set_app_mode(
+    app: AppHandle,
+    state: State<AppState>,
+    mode: AppMode,
+) -> Result<HudVisibilitySnapshot, String> {
+    apply_app_mode_surface(&app, &state, mode)
+}
+
+#[tauri::command]
+fn get_mode_output(state: State<AppState>, mode: AppMode) -> ModeOutputPayload {
+    match mode {
+        AppMode::Mcq => state
+            .mcq_output
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default(),
+        AppMode::Coding => state
+            .coding_output
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default(),
+        AppMode::Normal => ModeOutputPayload::default(),
+    }
+}
+
+fn store_and_emit_mode_output(
+    app: &AppHandle,
+    state: &AppState,
+    mode: AppMode,
+    payload: ModeOutputPayload,
+) {
+    match mode {
+        AppMode::Mcq => {
+            if let Ok(mut guard) = state.mcq_output.lock() {
+                *guard = payload.clone();
+            }
+            let _ = app.emit_to("mcq", "hud:mcq-output", &payload);
+        }
+        AppMode::Coding => {
+            if let Ok(mut guard) = state.coding_output.lock() {
+                *guard = payload.clone();
+            }
+            let _ = app.emit_to("coding", "hud:coding-output", &payload);
+        }
+        AppMode::Normal => {}
+    }
+}
+
+fn has_vision_capable_route(routes: &[config::settings::ProviderRoute]) -> bool {
+    routes.iter().any(|r| {
+        if !r.enabled {
+            return false;
+        }
+        let key_name = match r.provider {
+            LlmProviderId::Gemini => "gemini",
+            LlmProviderId::Openai => "openai",
+            LlmProviderId::Anthropic => "anthropic",
+            LlmProviderId::Openrouter => "openrouter",
+            _ => return false,
+        };
+        secrets::load_api_key(key_name).is_some()
+    })
+}
+
+async fn capture_and_solve_for_mode(
+    app: &AppHandle,
+    mode: AppMode,
+    request_id: String,
+    rect: Option<CaptureRect>,
+) -> Result<CaptureSummary, String> {
+    let state = app.state::<AppState>();
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+
+    if let Some(err) = ai_routes_readiness_error(&settings.routes) {
+        store_and_emit_mode_output(
+            app,
+            &state,
+            mode,
+            ModeOutputPayload {
+                text: String::new(),
+                loading: false,
+                error: Some(err.clone()),
+            },
+        );
+        return Err(err);
+    }
+
+    let panic_gen = state.panic_generation.load(Ordering::Acquire);
+    let target_label = match mode {
+        AppMode::Mcq => "mcq",
+        AppMode::Coding => "coding",
+        AppMode::Normal => "pill",
+    };
+
+    // Ensure the mode overlay is visible without stealing focus.
+    if let Some(win) = app.get_webview_window(target_label)
+        && !state.coordinator.is_window_actually_visible(app, target_label)
+    {
+        let _ = state
+            .coordinator
+            .apply_mode(app, mode, &settings.stealth, settings.window_gap_px);
+        let _ = win;
+    }
+
+    store_and_emit_mode_output(
+        app,
+        &state,
+        mode,
+        ModeOutputPayload {
+            text: String::new(),
+            loading: true,
+            error: None,
+        },
+    );
+
+    let (scale, origin_override) = if rect.is_some() {
+        app.get_webview_window("snipper")
+            .map(|w| {
+                let s = w.scale_factor().unwrap_or(1.0);
+                let pos = w.outer_position().ok().map(|p| (p.x, p.y));
+                (s, pos)
+            })
+            .unwrap_or((1.0, None))
+    } else {
+        let s = app
+            .get_webview_window(target_label)
+            .and_then(|w| w.scale_factor().ok())
+            .or_else(|| {
+                app.get_webview_window("pill")
+                    .and_then(|w| w.scale_factor().ok())
+            })
+            .unwrap_or(1.0);
+        (s, None)
+    };
+
+    // Prefer direct JPEG vision on vision-capable providers so math, diagrams, and nested generics are accurate.
+    let mut settings_for_cap = settings.clone();
+    if has_vision_capable_route(&settings.routes) {
+        settings_for_cap.ocr_prefer_text_fast_path = false;
+    }
+
+    let pipeline = Arc::clone(&state.pipeline);
+    let capture_res = tokio::task::spawn_blocking(move || {
+        pipeline.capture_screen_for_solve(scale, rect, origin_override, &settings_for_cap, false)
+    })
+    .await
+    .map_err(|e| format!("capture worker panicked: {e}"))
+    .and_then(|r| r);
+
+    if state.panic_generation.load(Ordering::Acquire) != panic_gen {
+        return Err("Cancelled by panic wipe".to_string());
+    }
+
+    let (summary, base_prompt, jpeg) = match capture_res {
+        Ok(val) => val,
+        Err(err) => {
+            error!(?mode, error = %err, "mode screen capture failed");
+            store_and_emit_mode_output(
+                app,
+                &state,
+                mode,
+                ModeOutputPayload {
+                    text: String::new(),
+                    loading: false,
+                    error: Some(err.clone()),
+                },
+            );
+            return Err(err);
+        }
+    };
+
+    let (system_prompt, user_prompt) = match mode {
+        AppMode::Mcq => (
+            mcq_only_system_prompt(),
+            format!("Identify the single correct option(s) only.\n\n{base_prompt}"),
+        ),
+        AppMode::Coding => (
+            coding_only_system_prompt(&settings.coding_language),
+            format!("Write only the clean optimal solution code.\n\n{base_prompt}"),
+        ),
+        AppMode::Normal => unreachable!(),
+    };
+
+    let mut raw_acc = String::new();
+    let app_for_stream = app.clone();
+    let stream_res = state
+        .pipeline
+        .run_mode_prompt_with_stream(
+            &settings,
+            &request_id,
+            system_prompt,
+            user_prompt,
+            jpeg,
+            |delta| {
+                if app_for_stream
+                    .state::<AppState>()
+                    .panic_generation
+                    .load(Ordering::Acquire)
+                    != panic_gen
+                {
+                    return;
+                }
+                if delta.kind == "chunk"
+                    && let Some(chunk) = &delta.text
+                {
+                    raw_acc.push_str(chunk);
+                    if mode == AppMode::Coding {
+                        let cleaned = strip_outer_code_fence(&raw_acc);
+                        let st = app_for_stream.state::<AppState>();
+                        store_and_emit_mode_output(
+                            &app_for_stream,
+                            &st,
+                            mode,
+                            ModeOutputPayload {
+                                text: cleaned,
+                                loading: true,
+                                error: None,
+                            },
+                        );
+                    }
+                }
+            },
+        )
+        .await;
+
+    if state.panic_generation.load(Ordering::Acquire) != panic_gen {
+        return Err("Cancelled by panic wipe".to_string());
+    }
+
+    match stream_res {
+        Ok(full) => {
+            let final_text = match mode {
+                AppMode::Mcq => sanitize_mcq_output(&full),
+                AppMode::Coding => strip_outer_code_fence(&full),
+                AppMode::Normal => full,
+            };
+            store_and_emit_mode_output(
+                app,
+                &state,
+                mode,
+                ModeOutputPayload {
+                    text: final_text,
+                    loading: false,
+                    error: None,
+                },
+            );
+            Ok(summary)
+        }
+        Err(err) => {
+            error!(?mode, error = %err, "mode AI solve failed");
+            store_and_emit_mode_output(
+                app,
+                &state,
+                mode,
+                ModeOutputPayload {
+                    text: String::new(),
+                    loading: false,
+                    error: Some(err.clone()),
+                },
+            );
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -1262,6 +1604,9 @@ async fn capture_and_solve(
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
+    if settings.app_mode != AppMode::Normal {
+        return capture_and_solve_for_mode(&app, settings.app_mode, request_id, rect).await;
+    }
     let has_custom_prompt = custom_prompt
         .as_deref()
         .map(str::trim)
@@ -2067,7 +2412,20 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                     }
                 }
                 "snap" => {
-                    let _ = app_handle.emit("hud:shortcut-snap", ());
+                    let mode = state
+                        .settings
+                        .lock()
+                        .map(|s| s.app_mode)
+                        .unwrap_or(AppMode::Normal);
+                    if mode == AppMode::Normal {
+                        let _ = app_handle.emit("hud:shortcut-snap", ());
+                    } else {
+                        let handle = app_handle.clone();
+                        let req_id = format!("mode-snap-{}", now_ms());
+                        tauri::async_runtime::spawn(async move {
+                            let _ = capture_and_solve_for_mode(&handle, mode, req_id, None).await;
+                        });
+                    }
                 }
                 "snip" => {
                     let settings = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
@@ -2096,6 +2454,12 @@ fn sync_global_shortcuts(app: &AppHandle, shortcuts: &std::collections::BTreeMap
                 }
                 "notepad" => {
                     let _ = toggle_notepad_surface(app_handle, &state, None);
+                }
+                "mode_mcq" => {
+                    let _ = toggle_app_mode_surface(app_handle, &state, AppMode::Mcq);
+                }
+                "mode_coding" => {
+                    let _ = toggle_app_mode_surface(app_handle, &state, AppMode::Coding);
                 }
                 "settings" => {
                     let _ = toggle_settings_surface(app_handle, &state, None);
@@ -2181,6 +2545,8 @@ pub fn run() {
                 profile: Mutex::new(profile),
                 chats: Mutex::new(chats),
                 notepad_text: Mutex::new(String::new()),
+                mcq_output: Mutex::new(ModeOutputPayload::default()),
+                coding_output: Mutex::new(ModeOutputPayload::default()),
                 staged_snapshot: Mutex::new(None),
                 github_stats_cache: Mutex::new(None),
                 available_update: Mutex::new(None),
@@ -2236,7 +2602,14 @@ pub fn run() {
                 let label = window.label();
                 if matches!(
                     label,
-                    "settings" | "answer" | "snipper" | "onboarding" | "updater" | "notepad"
+                    "settings"
+                        | "answer"
+                        | "snipper"
+                        | "onboarding"
+                        | "updater"
+                        | "notepad"
+                        | "mcq"
+                        | "coding"
                 ) {
                     api.prevent_close();
                     let app = window.app_handle();
@@ -2276,6 +2649,8 @@ pub fn run() {
             close_snipper,
             toggle_settings_window,
             toggle_notepad_window,
+            set_app_mode,
+            get_mode_output,
             get_notepad_text,
             set_notepad_text,
             get_staged_snapshot,

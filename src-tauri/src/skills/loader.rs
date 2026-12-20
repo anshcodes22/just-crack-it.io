@@ -98,6 +98,126 @@ pub fn resolve_chat_system_prompt(
     prompt
 }
 
+/// Strict system prompt for minimal MCQ mode — returns ONLY the correct option(s).
+pub fn mcq_only_system_prompt() -> String {
+    "You are solving a multiple-choice question from a screenshot or text.\n\
+     Respond with ONLY the correct option letter(s) or label (e.g., `A`, `B`, `C`, `D`, or `A, C` if multiple options apply).\n\
+     Do NOT include explanations, sentences, punctuation, option text, markdown formatting, or backticks.\n\
+     Output nothing except the answer option."
+        .to_string()
+}
+
+/// Strict system prompt for minimal Coding mode — returns ONLY raw executable solution code.
+pub fn coding_only_system_prompt(coding_language: &str) -> String {
+    let lang = display_coding_language(coding_language);
+    format!(
+        "You are solving a coding problem from a screenshot or text.\n\
+         Output ONLY the clean, complete, optimal solution code in {lang}.\n\
+         Do NOT include explanations, prose, complexity notes, markdown code fences, or comments (`#`, `//`, `/* */`, `--`, docstrings).\n\
+         Output nothing except the raw code."
+    )
+}
+
+/// Extracts only the MCQ option token(s) from an LLM response, stripping prefixes, formatting, and extra prose.
+pub fn sanitize_mcq_output(raw: &str) -> String {
+    let first_line = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .trim_matches(|c: char| matches!(c, '`' | '*' | '_' | '"' | '\'' | ' '));
+
+    if first_line.is_empty() {
+        return String::new();
+    }
+
+    // Strip common leading labels like "Answer:", "Correct option is", "Option".
+    let lower = first_line.to_ascii_lowercase();
+    let stripped = [
+        "the correct answer is",
+        "the correct option is",
+        "correct answer:",
+        "correct answer is",
+        "correct option:",
+        "correct option is",
+        "answer:",
+        "answer is",
+        "option:",
+        "option",
+    ]
+    .iter()
+    .find_map(|prefix| {
+        lower
+            .strip_prefix(prefix)
+            .map(|_| first_line[prefix.len()..].trim())
+    })
+    .unwrap_or(first_line)
+    .trim_matches(|c: char| matches!(c, '`' | '*' | '_' | '"' | '\'' | ':' | ' '));
+
+    // Match single or multi-select option letters like "A", "(B)", "C)", "D.", "A, C", "A and B".
+    let mut options: Vec<String> = Vec::new();
+    let normalized = stripped.replace(" and ", ", ").replace(" AND ", ", ");
+    for part in normalized.split([',', ';', '/']) {
+        let token = part
+            .trim()
+            .trim_start_matches(['(', '['])
+            .trim_end_matches([')', ']', '.', ':'])
+            .trim();
+        let lead = token
+            .split(|c: char| c.is_whitespace() || matches!(c, ')' | '.' | ':' | '-'))
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | '`' | '*' | '.'));
+        if lead.len() == 1 && lead.chars().all(|c| c.is_ascii_alphabetic() || c.is_ascii_digit()) {
+            let upper = lead.to_ascii_uppercase();
+            // Reject lowercase prose words only if there are extra words and token wasn't clearly an option label
+            let is_option_shape = token.len() == 1
+                || token.chars().nth(1).is_some_and(|c| matches!(c, ')' | '.' | ':' | ' ' | '-'))
+                || token.starts_with('(');
+            if is_option_shape && !options.contains(&upper) {
+                options.push(upper);
+                continue;
+            }
+        }
+        options.clear();
+        break;
+    }
+
+    if !options.is_empty() {
+        return options.join(", ");
+    }
+
+    stripped.trim_end_matches('.').trim().to_string()
+}
+
+/// Strips outer triple-backtick markdown code fences while preserving exact inner indentation.
+pub fn strip_outer_code_fence(raw: &str) -> String {
+    let trimmed = raw.trim_start();
+    let without_open = if let Some(after_ticks) = trimmed.strip_prefix("```") {
+        if let Some(newline_idx) = after_ticks.find('\n') {
+            &after_ticks[newline_idx + 1..]
+        } else {
+            // Fence header is still streaming in; wait for newline before rendering.
+            return String::new();
+        }
+    } else {
+        raw
+    };
+
+    let without_close = if let Some(idx) = without_open.rfind("```") {
+        let tail = &without_open[idx + 3..];
+        if tail.trim().is_empty() {
+            &without_open[..idx]
+        } else {
+            without_open
+        }
+    } else {
+        without_open
+    };
+
+    without_close.trim_end_matches('\n').to_string()
+}
+
 /// Loads user override Markdown prompt if present under `%APPDATA%\CrackIt\skills\<skill>.md`.
 pub fn resolve_system_prompt(
     app: Option<&AppHandle>,
@@ -238,5 +358,44 @@ mod tests {
         assert!(custom.contains("Answer DSA questions in C++ and backend questions in Node.js."));
         assert!(!custom.contains("general-purpose AI assistant"));
         assert!(custom.contains("5 years Rust"));
+    }
+
+    #[test]
+    fn sanitize_mcq_output_extracts_clean_options_only() {
+        assert_eq!(sanitize_mcq_output("B"), "B");
+        assert_eq!(sanitize_mcq_output("**C**"), "C");
+        assert_eq!(sanitize_mcq_output("Answer: D. Because n log n"), "D");
+        assert_eq!(sanitize_mcq_output("The correct option is (A)."), "A");
+        assert_eq!(sanitize_mcq_output("B) O(n)"), "B");
+        assert_eq!(sanitize_mcq_output("A, C"), "A, C");
+        assert_eq!(sanitize_mcq_output("Option A and C"), "A, C");
+        assert_eq!(sanitize_mcq_output("`2`"), "2");
+        assert_eq!(sanitize_mcq_output("True."), "True");
+        assert_eq!(sanitize_mcq_output("   \n  "), "");
+    }
+
+    #[test]
+    fn strip_outer_code_fence_removes_markdown_wrappers_cleanly() {
+        assert_eq!(
+            strip_outer_code_fence("```cpp\nvector<int> v;\nreturn v;\n```"),
+            "vector<int> v;\nreturn v;"
+        );
+        assert_eq!(strip_outer_code_fence("```python"), "");
+        assert_eq!(
+            strip_outer_code_fence("int solve() {\n    return 42;\n}"),
+            "int solve() {\n    return 42;\n}"
+        );
+    }
+
+    #[test]
+    fn mode_prompts_enforce_strict_output_format() {
+        let mcq = mcq_only_system_prompt();
+        assert!(mcq.contains("ONLY"));
+        assert!(mcq.contains("Do NOT include explanations"));
+
+        let coding = coding_only_system_prompt("cpp");
+        assert!(coding.contains("C++"));
+        assert!(coding.contains("ONLY"));
+        assert!(coding.contains("raw code"));
     }
 }

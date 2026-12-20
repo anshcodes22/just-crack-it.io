@@ -1,4 +1,4 @@
-use crate::config::settings::AppSettings;
+use crate::config::settings::{AppMode, AppSettings};
 use crate::platform;
 use crate::platform::traits::{StealthConfig, StealthStatus};
 use serde::Serialize;
@@ -21,7 +21,7 @@ const CONSOLE_HOST_ICON_BYTES: &[u8] = include_bytes!("../icons/console-host.jpg
 const RUNTIME_HOST_ICON_BYTES: &[u8] = include_bytes!("../icons/runtime-host.webp");
 
 fn apply_window_runtime_icon(win: &WebviewWindow, label: &str) {
-    let bytes = if matches!(label, "pill" | "notepad" | "snipper") {
+    let bytes = if matches!(label, "pill" | "notepad" | "snipper" | "mcq" | "coding") {
         CONSOLE_HOST_ICON_BYTES
     } else {
         RUNTIME_HOST_ICON_BYTES
@@ -33,7 +33,7 @@ fn apply_window_runtime_icon(win: &WebviewWindow, label: &str) {
     }
 }
 
-pub const ALL_OVERLAY_LABELS: [&str; 7] = [
+pub const ALL_OVERLAY_LABELS: [&str; 9] = [
     "pill",
     "answer",
     "snipper",
@@ -41,12 +41,18 @@ pub const ALL_OVERLAY_LABELS: [&str; 7] = [
     "onboarding",
     "updater",
     "notepad",
+    "mcq",
+    "coding",
 ];
 pub const PILL_WIDTH_LOGICAL: i32 = 520;
 pub const PILL_HEIGHT_COLLAPSED: i32 = 48;
 pub const PILL_HEIGHT_BANNER: i32 = 88;
 pub const PILL_HEIGHT_POPOVER: i32 = 236;
 pub const TOP_MARGIN_LOGICAL: i32 = 14;
+pub const MCQ_WIDTH_LOGICAL: i32 = 110;
+pub const MCQ_HEIGHT_LOGICAL: i32 = 58;
+pub const CODING_WIDTH_LOGICAL: i32 = 380;
+pub const CODING_HEIGHT_LOGICAL: i32 = 320;
 
 static POPOVER_WATCH_GEN: AtomicU64 = AtomicU64::new(0);
 static PILL_BANNER_OPEN: AtomicBool = AtomicBool::new(false);
@@ -54,6 +60,7 @@ static PILL_BANNER_OPEN: AtomicBool = AtomicBool::new(false);
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HudVisibilitySnapshot {
+    pub app_mode: AppMode,
     pub hud_visible: bool,
     pub answer_open: bool,
     pub settings_open: bool,
@@ -66,6 +73,7 @@ pub struct HudVisibilitySnapshot {
 
 #[derive(Debug)]
 struct CoordinatorState {
+    app_mode: AppMode,
     hud_visible: bool,
     answer_open: bool,
     settings_open: bool,
@@ -76,6 +84,8 @@ struct CoordinatorState {
     focus_unlocked: bool,
     settings_centered: bool,
     notepad_centered: bool,
+    mcq_positioned: bool,
+    coding_positioned: bool,
     pill_origin: Option<(i32, i32)>,
     pill_popover_open: bool,
     pill_banner_open: bool,
@@ -84,6 +94,7 @@ struct CoordinatorState {
 impl Default for CoordinatorState {
     fn default() -> Self {
         Self {
+            app_mode: AppMode::Normal,
             hud_visible: true,
             answer_open: false,
             settings_open: false,
@@ -94,6 +105,8 @@ impl Default for CoordinatorState {
             focus_unlocked: false,
             settings_centered: false,
             notepad_centered: false,
+            mcq_positioned: false,
+            coding_positioned: false,
             pill_origin: None,
             pill_popover_open: false,
             pill_banner_open: false,
@@ -112,8 +125,8 @@ pub fn stealth_hw_changed(prev: &StealthConfig, next: &StealthConfig) -> bool {
 
 fn per_window_stealth_config(label: &str, config: &StealthConfig) -> StealthConfig {
     let mut cfg = config.clone();
-    // Interactive windows (`settings`, `onboarding`, `snipper`) must never become click-through.
-    if label != "pill" && label != "answer" {
+    // Interactive windows (`settings`, `onboarding`, `snipper`, `updater`, `notepad`) must never become click-through.
+    if !matches!(label, "pill" | "answer" | "mcq" | "coding") {
         cfg.click_through = false;
     }
     cfg
@@ -129,6 +142,7 @@ impl WindowCoordinator {
     pub fn snapshot(&self) -> HudVisibilitySnapshot {
         self.state.lock().map_or_else(
             |_| HudVisibilitySnapshot {
+                app_mode: AppMode::Normal,
                 hud_visible: true,
                 answer_open: false,
                 settings_open: false,
@@ -139,6 +153,7 @@ impl WindowCoordinator {
                 focus_unlocked: false,
             },
             |guard| HudVisibilitySnapshot {
+                app_mode: guard.app_mode,
                 hud_visible: guard.hud_visible,
                 answer_open: guard.answer_open,
                 settings_open: guard.settings_open,
@@ -197,14 +212,45 @@ impl WindowCoordinator {
             }
         }
 
-        if let Some(pill) = app.get_webview_window("pill") {
-            let has_origin = self.state.lock().ok().and_then(|g| g.pill_origin).is_some();
-            let (x, y) = self.position_pill_top_center(&pill, PILL_HEIGHT_COLLAPSED, has_origin)?;
-            if let Ok(mut guard) = self.state.lock() {
-                guard.pill_origin = Some((x, y));
-                guard.hud_visible = true;
+        if let Ok(mut guard) = self.state.lock() {
+            guard.app_mode = settings.app_mode;
+            guard.hud_visible = true;
+        }
+
+        match settings.app_mode {
+            AppMode::Normal => {
+                if let Some(pill) = app.get_webview_window("pill") {
+                    let has_origin = self.state.lock().ok().and_then(|g| g.pill_origin).is_some();
+                    let (x, y) =
+                        self.position_pill_top_center(&pill, PILL_HEIGHT_COLLAPSED, has_origin)?;
+                    if let Ok(mut guard) = self.state.lock() {
+                        guard.pill_origin = Some((x, y));
+                    }
+                    show_no_activate(&pill, true)?;
+                }
             }
-            show_no_activate(&pill, true)?;
+            AppMode::Mcq => {
+                if let Some(mcq) = app.get_webview_window("mcq") {
+                    self.position_mode_overlay_top_right(
+                        &mcq,
+                        "mcq",
+                        MCQ_WIDTH_LOGICAL,
+                        MCQ_HEIGHT_LOGICAL,
+                    )?;
+                    show_no_activate(&mcq, true)?;
+                }
+            }
+            AppMode::Coding => {
+                if let Some(coding) = app.get_webview_window("coding") {
+                    self.position_mode_overlay_top_right(
+                        &coding,
+                        "coding",
+                        CODING_WIDTH_LOGICAL,
+                        CODING_HEIGHT_LOGICAL,
+                    )?;
+                    show_no_activate(&coding, true)?;
+                }
+            }
         }
 
         if !settings.onboarding_completed
@@ -260,6 +306,107 @@ impl WindowCoordinator {
         Ok(latest)
     }
 
+    /// Switches cleanly between Normal, MCQ, and Coding overlay modes without destroying existing windows or state.
+    pub fn apply_mode(
+        &self,
+        app: &AppHandle,
+        mode: AppMode,
+        stealth: &StealthConfig,
+        gap_px: u32,
+    ) -> Result<HudVisibilitySnapshot, String> {
+        let (answer_open, has_origin) = {
+            let mut guard = self
+                .state
+                .lock()
+                .map_err(|_| "coordinator lock poisoned".to_string())?;
+            guard.app_mode = mode;
+            guard.hud_visible = true;
+            guard.snipper_open = false;
+            guard.pill_popover_open = false;
+            guard.pill_banner_open = false;
+            guard.focus_unlocked =
+                guard.settings_open || guard.onboarding_open || guard.updater_open || guard.notepad_open;
+            (guard.answer_open, guard.pill_origin.is_some())
+        };
+
+        PILL_BANNER_OPEN.store(false, Ordering::Release);
+
+        if let Some(snipper) = app.get_webview_window("snipper") {
+            set_focusable_flag(&snipper, false);
+            let _ = hide_instant(&snipper);
+        }
+
+        match mode {
+            AppMode::Normal => {
+                if let Some(mcq) = app.get_webview_window("mcq") {
+                    let _ = hide_instant(&mcq);
+                }
+                if let Some(coding) = app.get_webview_window("coding") {
+                    let _ = hide_instant(&coding);
+                }
+                if let Some(pill) = app.get_webview_window("pill") {
+                    let per_win = per_window_stealth_config("pill", stealth);
+                    let _ = apply_window_stealth_state(&pill, &per_win, false);
+                    let _ = self.position_pill_top_center(&pill, PILL_HEIGHT_COLLAPSED, has_origin);
+                    show_no_activate(&pill, true)?;
+                }
+                if answer_open {
+                    let _ = self.open_answer_deck(app, gap_px);
+                }
+            }
+            AppMode::Mcq => {
+                if let Some(pill) = app.get_webview_window("pill") {
+                    let _ = hide_instant(&pill);
+                }
+                if let Some(answer) = app.get_webview_window("answer") {
+                    set_focusable_flag(&answer, false);
+                    let _ = hide_instant(&answer);
+                }
+                if let Some(coding) = app.get_webview_window("coding") {
+                    let _ = hide_instant(&coding);
+                }
+                if let Some(mcq) = app.get_webview_window("mcq") {
+                    let per_win = per_window_stealth_config("mcq", stealth);
+                    let _ = apply_window_stealth_state(&mcq, &per_win, false);
+                    let _ = self.position_mode_overlay_top_right(
+                        &mcq,
+                        "mcq",
+                        MCQ_WIDTH_LOGICAL,
+                        MCQ_HEIGHT_LOGICAL,
+                    );
+                    show_no_activate(&mcq, true)?;
+                }
+            }
+            AppMode::Coding => {
+                if let Some(pill) = app.get_webview_window("pill") {
+                    let _ = hide_instant(&pill);
+                }
+                if let Some(answer) = app.get_webview_window("answer") {
+                    set_focusable_flag(&answer, false);
+                    let _ = hide_instant(&answer);
+                }
+                if let Some(mcq) = app.get_webview_window("mcq") {
+                    let _ = hide_instant(&mcq);
+                }
+                if let Some(coding) = app.get_webview_window("coding") {
+                    let per_win = per_window_stealth_config("coding", stealth);
+                    let _ = apply_window_stealth_state(&coding, &per_win, false);
+                    let _ = self.position_mode_overlay_top_right(
+                        &coding,
+                        "coding",
+                        CODING_WIDTH_LOGICAL,
+                        CODING_HEIGHT_LOGICAL,
+                    );
+                    show_no_activate(&coding, true)?;
+                }
+            }
+        }
+
+        let snap = self.snapshot();
+        let _ = app.emit("hud:visibility-changed", &snap);
+        Ok(snap)
+    }
+
     pub fn toggle_all_visibility(
         &self,
         app: &AppHandle,
@@ -267,6 +414,7 @@ impl WindowCoordinator {
         gap_px: u32,
     ) -> Result<HudVisibilitySnapshot, String> {
         let (
+            app_mode,
             next_visible,
             has_origin,
             answer_open,
@@ -291,6 +439,7 @@ impl WindowCoordinator {
                     || guard.notepad_open;
             }
             (
+                guard.app_mode,
                 next,
                 guard.pill_origin.is_some(),
                 guard.answer_open,
@@ -320,11 +469,25 @@ impl WindowCoordinator {
                 }
             }
         } else {
-            if let Some(pill) = app.get_webview_window("pill") {
-                show_no_activate(&pill, true)?;
-            }
-            if answer_open {
-                let _ = self.open_answer_deck(app, gap_px);
+            match app_mode {
+                AppMode::Normal => {
+                    if let Some(pill) = app.get_webview_window("pill") {
+                        show_no_activate(&pill, true)?;
+                    }
+                    if answer_open {
+                        let _ = self.open_answer_deck(app, gap_px);
+                    }
+                }
+                AppMode::Mcq => {
+                    if let Some(mcq) = app.get_webview_window("mcq") {
+                        show_no_activate(&mcq, true)?;
+                    }
+                }
+                AppMode::Coding => {
+                    if let Some(coding) = app.get_webview_window("coding") {
+                        show_no_activate(&coding, true)?;
+                    }
+                }
             }
             if settings_open && let Some(settings_win) = app.get_webview_window("settings") {
                 set_focus_unlock_flag(true);
@@ -356,17 +519,24 @@ impl WindowCoordinator {
         stealth: &StealthConfig,
     ) -> Result<bool, String> {
         let snap = self.snapshot();
-        let pill_visible = self.is_window_actually_visible(app, "pill");
-        if !should_restore_hud_on_relaunch(snap.hud_visible, pill_visible) {
+        let primary_label = match snap.app_mode {
+            AppMode::Normal => "pill",
+            AppMode::Mcq => "mcq",
+            AppMode::Coding => "coding",
+        };
+        let primary_visible = self.is_window_actually_visible(app, primary_label);
+        if !should_restore_hud_on_relaunch(snap.hud_visible, primary_visible) {
             return Ok(false);
         }
         if !snap.hud_visible {
             self.toggle_all_visibility(app, stealth, 14)?;
             return Ok(true);
         }
-        if let Some(pill) = app.get_webview_window("pill") {
-            let _ = self.sync_pill_height(&pill);
-            show_no_activate(&pill, true)?;
+        if let Some(primary) = app.get_webview_window(primary_label) {
+            if primary_label == "pill" {
+                let _ = self.sync_pill_height(&primary);
+            }
+            show_no_activate(&primary, true)?;
         }
         self.emit_visibility(app);
         Ok(true)
@@ -850,6 +1020,56 @@ impl WindowCoordinator {
         set_rect_no_activate(pill, x, y, physical_w, physical_h)?;
         Ok((x, y))
     }
+
+    fn position_mode_overlay_top_right(
+        &self,
+        win: &WebviewWindow,
+        label: &str,
+        logical_w: i32,
+        logical_h: i32,
+    ) -> Result<(), String> {
+        let already_positioned = self
+            .state
+            .lock()
+            .map(|g| match label {
+                "mcq" => g.mcq_positioned,
+                "coding" => g.coding_positioned,
+                _ => false,
+            })
+            .unwrap_or(false);
+        if already_positioned {
+            return Ok(());
+        }
+
+        let monitor = win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| win.primary_monitor().ok().flatten());
+        let (mon_x, mon_y, mon_w, scale) = if let Some(m) = monitor {
+            let pos = m.position();
+            let size = m.size();
+            (pos.x, pos.y, size.width as i32, m.scale_factor())
+        } else {
+            (0, 0, 1920, 1.0)
+        };
+
+        let physical_w = (f64::from(logical_w) * scale).round() as i32;
+        let physical_h = (f64::from(logical_h) * scale).round() as i32;
+        let margin = (24.0 * scale).round() as i32;
+        let x = mon_x + (mon_w - physical_w - margin).max(0);
+        let y = mon_y + margin;
+
+        set_rect_no_activate(win, x, y, physical_w, physical_h)?;
+        if let Ok(mut guard) = self.state.lock() {
+            match label {
+                "mcq" => guard.mcq_positioned = true,
+                "coding" => guard.coding_positioned = true,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 fn apply_window_stealth_state(
@@ -1116,6 +1336,8 @@ mod tests {
         assert!(!per_window_stealth_config("snipper", &cfg).click_through);
         assert!(per_window_stealth_config("pill", &cfg).click_through);
         assert!(per_window_stealth_config("answer", &cfg).click_through);
+        assert!(per_window_stealth_config("mcq", &cfg).click_through);
+        assert!(per_window_stealth_config("coding", &cfg).click_through);
     }
 
     #[test]

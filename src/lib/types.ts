@@ -5,7 +5,17 @@ export type HudWindowLabel =
   | 'settings'
   | 'onboarding'
   | 'updater'
-  | 'notepad';
+  | 'notepad'
+  | 'mcq'
+  | 'coding';
+
+export type AppMode = 'normal' | 'mcq' | 'coding';
+
+export interface ModeOutputPayload {
+  text: string;
+  loading: boolean;
+  error?: string | null;
+}
 
 export type AudioSourceMode = 'mic' | 'loopback' | 'dual';
 
@@ -39,6 +49,7 @@ export interface StealthStatus {
 }
 
 export interface HudVisibilitySnapshot {
+  appMode?: AppMode;
   hudVisible: boolean;
   answerOpen: boolean;
   settingsOpen: boolean;
@@ -196,6 +207,7 @@ export interface TyperStatusPayload {
 }
 
 export interface AppSettings {
+  appMode?: AppMode;
   codingLanguage: string;
   activeSkill: string;
   customAnswerPrompt?: string;
